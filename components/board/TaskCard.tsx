@@ -107,7 +107,7 @@ export default function TaskCard({ task, showOverdue = false, ref, onMouseDown, 
       </div>
 
       {/* JV-1 (U2.6.1): one "⋯" with every secondary action (ESTILOS §4.C): move, urgent and delete */}
-      <TaskMenu ref={menuRef} task={task} />
+      <TaskMenu ref={menuRef} task={task} reorderable={!showOverdue} />
     </li>
   );
 }

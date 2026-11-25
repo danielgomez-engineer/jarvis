@@ -110,7 +110,7 @@ export const es = {
       deleted: "{title} eliminada",
       // JV-1 (U2.6.1): task menu "⋯"
       menuButton: "Más acciones: {title}",
-      menuHint: "Mover, urgente o eliminar (M)",
+      menuHint: "Mover, ordenar, urgente o eliminar (M)",
       menuLabel: "Acciones de {title}",
       hasNote: "Tiene nota",
       moveTo: "Mover a",
@@ -127,6 +127,9 @@ export const es = {
       markUrgent: "Marcar como urgente",
       unmarkUrgent: "Quitar urgente",
       deleteAction: "Eliminar",
+      // JV-1 (U2.6.3): reorder inside the cell
+      stepUp: "Subir",
+      stepDown: "Bajar",
       closeMenu: "Cancelar",
       moved: "{title} movida a {destination}",
       destinationToday: "hoy",
@@ -216,7 +219,8 @@ export const es = {
     AREA_NOT_FOUND: "No encontramos esa área. Puede que ya se haya eliminado",
     INVALID_AREA_ORDER: "No pudimos guardar el nuevo orden. Recarga e inténtalo de nuevo",
     NOT_A_REPEAT_DAY: "Esa tarea no se repite ese día",
-    INVALID_TASK_ORDER: "No pudimos guardar el nuevo orden. Recarga e inténtalo de nuevo",
+    // The board reloads the week on its own after this error (page.tsx, saveCellOrder)
+    INVALID_TASK_ORDER: "No pudimos guardar el nuevo orden: el tablero cambió. Ya lo actualizamos, inténtalo de nuevo",
     USER_NOT_FOUND: "No encontramos tu cuenta",
     INTERNAL_ERROR: "Algo falló en el servidor. Intenta de nuevo en unos segundos",
 

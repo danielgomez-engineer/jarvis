@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
-import { Area, TaskActions } from "./types";
+import { Area, Task, TaskActions } from "./types";
 
 //=====JV-1 (U2.6.1): DATA EVERY CARD NEEDS, WITHOUT PASSING IT THROUGH 4 LEVELS=====
 // Before, the actions travelled page → grid → lane → cell → card as props. The task menu
@@ -9,6 +9,8 @@ import { Area, TaskActions } from "./types";
 
 type BoardContextValue = {
   areas: Area[];
+  // JV-1 (U2.6.3): every loaded task, so a card's menu knows its neighbors ("Subir" / "Bajar")
+  tasks: Task[];
   // "YYYY-MM-DD" in the person's time zone
   today: string;
   taskActions: TaskActions;

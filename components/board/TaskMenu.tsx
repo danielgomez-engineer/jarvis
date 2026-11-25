@@ -2,8 +2,10 @@
 
 import { useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import {
+  ArrowDownIcon,
   ArrowPathIcon,
   ArrowRightIcon,
+  ArrowUpIcon,
   CalendarDaysIcon,
   ChevronRightIcon,
   EllipsisHorizontalIcon,
@@ -19,6 +21,7 @@ import { addDays } from "@/lib/dates/week";
 import { PHONE_QUERY } from "@/lib/ui/media";
 import AreaDot from "./AreaDot";
 import { useBoard } from "./BoardContext";
+import { cellOf, stepInCell } from "./sortTasks";
 import { Task } from "./types";
 
 // What the card can ask the menu to do (the "m" shortcut opens it)
@@ -27,6 +30,8 @@ export type TaskMenuHandle = { open: () => void };
 type TaskMenuProps = {
   task: Task;
   ref?: React.Ref<TaskMenuHandle>;
+  // JV-1 (U2.6.3): false on the overdue copy in "Hoy": its place in the order belongs to its own day's cell
+  reorderable?: boolean;
 };
 
 type View = "main" | "pickDay" | "pickArea";
@@ -69,8 +74,8 @@ function placeMenu(menu: HTMLElement, trigger: HTMLElement) {
 //=====JV-1 (U2.6.1): TASK MENU "⋯" — MOVE, URGENT, DELETE (ESTILOS §4.F)=====
 // Native popover: it renders on top of everything (the board's sideways scroll can't cut it),
 // and Escape or a click outside close it without extra code.
-export default function TaskMenu({ task, ref }: TaskMenuProps) {
-  const { areas, today, taskActions } = useBoard();
+export default function TaskMenu({ task, ref, reorderable = true }: TaskMenuProps) {
+  const { areas, tasks, today, taskActions } = useBoard();
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>("main");
   const [pickedDay, setPickedDay] = useState("");
@@ -139,6 +144,10 @@ export default function TaskMenu({ task, ref }: TaskMenuProps) {
 
   const tomorrow = addDays(today, 1);
   const otherAreas = areas.filter((area) => area.id !== task.areaId);
+  // JV-1 (U2.6.3): only while the menu is open (every card has a menu; no need to sort each cell for closed ones)
+  const cell = open && reorderable ? cellOf(tasks, task) : [];
+  const canStepUp = stepInCell(cell, task, -1) !== null;
+  const canStepDown = stepInCell(cell, task, 1) !== null;
 
   const openPickDay = () => {
     setPickedDay(task.dueDate ?? today);
@@ -228,6 +237,22 @@ export default function TaskMenu({ task, ref }: TaskMenuProps) {
                 <TagIcon aria-hidden="true" className="size-4 shrink-0" />
                 <span className="flex-1">{es.dashboard.board.moveOtherArea}</span>
                 <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-foreground-secondary" />
+              </button>
+            )}
+
+            {/* JV-1 (U2.6.3): the keyboard and phone way to reorder (ESTILOS §3.7). Hidden at the edge of its group,
+                like the other options that would change nothing */}
+            {(canStepUp || canStepDown) && <div role="separator" className={SEPARATOR} />}
+            {canStepUp && (
+              <button type="button" className={ITEM} onClick={() => closeAndRun(() => taskActions.onStep(task, -1))}>
+                <ArrowUpIcon aria-hidden="true" className="size-4 shrink-0" />
+                {es.dashboard.board.stepUp}
+              </button>
+            )}
+            {canStepDown && (
+              <button type="button" className={ITEM} onClick={() => closeAndRun(() => taskActions.onStep(task, 1))}>
+                <ArrowDownIcon aria-hidden="true" className="size-4 shrink-0" />
+                {es.dashboard.board.stepDown}
               </button>
             )}
 

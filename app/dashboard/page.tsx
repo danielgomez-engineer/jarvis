@@ -18,6 +18,7 @@ import FirstAreaForm from "@/components/board/FirstAreaForm";
 import NewTaskForm from "@/components/board/NewTaskForm";
 import PhoneBoard, { DAY_SLOTS } from "@/components/board/PhoneBoard";
 import WeekNav from "@/components/board/WeekNav";
+import { cellOf, stepInCell } from "@/components/board/sortTasks";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Area, DaySlot, Task, TaskActions, TaskMove } from "@/components/board/types";
 import { ErrorCode } from "@/lib/errors/codes";
@@ -397,6 +398,44 @@ export default function DashboardPage() {
     });
   };
 
+  //==========================JV-1 (U2.6.3): REORDER INSIDE A CELL==============================================================
+  // Saves a cell's whole new order in one request (PUT /api/tasks/order: all or nothing). Optimistic, like a move,
+  // but without a toast: the card is already in its new place, so a "moved" notice would only be noise.
+  // Shared with the drag inside a cell (U2.6.3 day 3).
+  const saveCellOrder = async (task: Task, ordered: Task[]) => {
+    const before = new Map(ordered.map((item) => [item.id, item.position]));
+    const setPositions = (positionOf: (id: number) => number | undefined) =>
+      setTasks((current) => current.map((item) => {
+        const position = positionOf(item.id);
+        return position === undefined ? item : { ...item, position };
+      }));
+
+    // Positions 0…n, the same numbers the server will save
+    const after = new Map(ordered.map((item, index) => [item.id, index]));
+    setPositions((id) => after.get(id));
+
+    const result = await apiRequest("/api/tasks/order", {
+      method: "PUT",
+      body: { areaId: task.areaId, dueDate: task.dueDate, ids: ordered.map((item) => item.id) },
+    });
+    if (result.ok) return;
+
+    setPositions((id) => before.get(id));
+    showError(result);
+    // 400 = the cell on screen isn't the one in the database (e.g. another tab added a task there):
+    // load the week again so the next try sends the real cell
+    if (result.status === 400 && weekStart) loadWeek(weekStart);
+  };
+
+  const handleStepTask = (task: Task, step: -1 | 1) => {
+    const ordered = stepInCell(cellOf(tasks, task), task, step);
+    if (!ordered) return;
+
+    saveCellOrder(task, ordered);
+    // React moves the card's element to its new place, which can drop the keyboard focus: give it back to its "⋯"
+    focusTaskMenu(task.id);
+  };
+
   const handleToggleUrgent = async (task: Task) => {
     const urgent = !task.urgent;
     const updated = await updateTask(task, { urgent });
@@ -448,6 +487,7 @@ export default function DashboardPage() {
     onToggleUrgent: handleToggleUrgent,
     onToggleRepeat: handleToggleRepeat,
     onMove: handleMoveTask,
+    onStep: handleStepTask,
     onDelete: handleDeleteTask,
   };
 
@@ -527,7 +567,7 @@ export default function DashboardPage() {
             {/* While another week loads, the current one dims (no layout jump) */}
             <div aria-busy={weekLoading} className={`transition-opacity duration-150 ${weekLoading ? "opacity-60" : ""}`}>
               {/* Every card reads the areas (for "Otra área"), today and the actions from here */}
-              <BoardProvider value={{ areas, today: currentDay, taskActions }}>
+              <BoardProvider value={{ areas, tasks, today: currentDay, taskActions }}>
                 {/* Only one of the two is drawn: drawing both and hiding one with CSS would duplicate every card */}
                 {isPhone ? (
                   <PhoneBoard
