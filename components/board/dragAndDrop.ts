@@ -28,7 +28,8 @@ export const cellId = (areaId: number, dueDate: string | null) => `cell:${areaId
 export const NOT_A_DRAG_HANDLE = "label, button, input, [popover]";
 
 // What dropping this card on this cell changes: only the keys that change, like "Mover a…" (a drag can change both).
-// null = nothing: dropped back where it came from, or on a cell with its same area and day (ordering is U2.6.3).
+// null = nothing: dropped back where it came from, or on a cell with its same area and day
+// (the order inside its own cell is BoardGrid's reorder, U2.6.3).
 // One rule for the cell that lights up (BoardCell) and for the drop itself (BoardGrid), so they never disagree.
 export function moveFor(drag: DragData, toCell: string, cell: DropCell): TaskMove | null {
   if (toCell === drag.fromCell) return null;
@@ -39,6 +40,18 @@ export function moveFor(drag: DragData, toCell: string, cell: DropCell): TaskMov
   return Object.keys(move).length > 0 ? move : null;
 }
 
-// dnd-kit keeps the data untyped; these read it back with its type
-export const dragDataOf = (item: { data: DataRef }) => item.data.current as DragData | undefined;
-export const dropCellOf = (item: { data: DataRef } | null) => item?.data.current as DropCell | undefined;
+// dnd-kit keeps the data untyped; these read it back with its type.
+// JV-1 (U2.6.3): since a sortable card is also a drop target, "what is under the mouse" can be a cell OR a card,
+// so each one checks the shape instead of trusting it
+export const dragDataOf = (item: { data: DataRef } | null) => {
+  const data = item?.data.current;
+  return data && "task" in data ? (data as DragData) : undefined;
+};
+export const dropCellOf = (item: { data: DataRef } | null) => {
+  const data = item?.data.current;
+  return data && "label" in data ? (data as DropCell) : undefined;
+};
+
+// JV-1 (U2.6.3): the id of a card that can be dragged. Its own day's card is also sortable; the overdue copy
+// in "Hoy" only moves to other cells (its place in the order belongs to its own day)
+export const cardId = (taskId: number, overdue: boolean) => `${overdue ? "overdue" : "task"}:${taskId}`;

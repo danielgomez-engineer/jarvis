@@ -9,8 +9,8 @@ import {
   DragStartEvent,
   MeasuringStrategy,
   MouseSensor,
-  SensorDescriptor,
-  SensorOptions,
+  Over,
+  closestCenter,
   pointerWithin,
   useSensor,
   useSensors,
@@ -21,6 +21,7 @@ import { formatDayLabel, weekDays } from "@/lib/dates/week";
 import AreaLane from "./AreaLane";
 import { useBoard } from "./BoardContext";
 import { DragData, dragDataOf, dropCellOf, moveFor } from "./dragAndDrop";
+import { cellOf, moveInCell, sameGroup } from "./sortTasks";
 import { TaskCardPreview } from "./TaskCard";
 import { Area, Task } from "./types";
 
@@ -30,8 +31,6 @@ type BoardGridProps = {
   weekStart: string;
   today: string;
   onAddTask: (areaId: number) => void;
-  // JV-1 (U2.6.2): true while another week loads
-  dragDisabled?: boolean;
 };
 
 // The 2px bottom border is always there (transparent) so "Hoy" can turn it cyan without moving anything
@@ -39,7 +38,6 @@ const COLUMN_HEADER = "border-b-2 px-1.5 pb-1 text-xs font-medium uppercase trac
 
 // JV-1 (U2.6.2): the drag starts once the mouse moves 5px, so a plain click on a card is still a click
 const MOUSE_OPTIONS = { activationConstraint: { distance: 5 } };
-const NO_SENSORS: SensorDescriptor<SensorOptions>[] = [];
 
 // JV-1 (U2.6.2): below ~1150px the board scrolls sideways inside its box, and dnd-kit scrolls it on its own
 // when the card nears an edge. The cells are measured again as it scrolls, so the one under the mouse stays right.
@@ -47,16 +45,36 @@ const MEASURING = { droppable: { strategy: MeasuringStrategy.Always } };
 
 // JV-1 (U2.6.2): the target is the cell under the mouse. A repeated task always needs a day,
 // so "Sin fecha" never takes it (same rule as the menu and the API)
+// JV-1 (U2.6.3): inside its own cell, the target is the closest card of its same group instead: that's the place
+// it would take. Cards of another group are never a target (a normal card dropped among urgent ones stays normal).
 const cellUnderMouse: CollisionDetection = (args) => {
-  const repeats = dragDataOf(args.active)?.task.repeatsWeekly;
-  const droppableContainers = repeats
-    ? args.droppableContainers.filter((cell) => dropCellOf(cell)?.dueDate !== null)
-    : args.droppableContainers;
+  const drag = dragDataOf(args.active);
+  const cells = args.droppableContainers.filter((container) => {
+    const cell = dropCellOf(container);
+    return cell !== undefined && !(drag?.task.repeatsWeekly && cell.dueDate === null);
+  });
+  const hits = pointerWithin({ ...args, droppableContainers: cells });
 
-  return pointerWithin({ ...args, droppableContainers });
+  if (drag && !drag.showOverdue && hits[0]?.id === drag.fromCell) {
+    const sameGroupCards = args.droppableContainers.filter((container) => {
+      const card = dragDataOf(container);
+      return card !== undefined && card.fromCell === drag.fromCell && sameGroup(card.task, drag.task);
+    });
+    const closest = closestCenter({ ...args, droppableContainers: sameGroupCards });
+    // Alone in its group: the cell itself, where dropping changes nothing
+    if (closest.length > 0) return closest;
+  }
+
+  return hits;
 };
 
 const titleOf = (active: Active) => dragDataOf(active)?.task.title ?? "";
+
+// JV-1 (U2.6.3): "puesto 2 de 4" while a card is over a card of its own cell (dnd-kit's sortable data)
+const placeOf = (over: Over) => {
+  const sortable = over.data.current?.sortable as { index: number; items: unknown[] } | undefined;
+  return sortable ? { position: sortable.index + 1, total: sortable.items.length } : undefined;
+};
 
 // JV-1 (U2.6.2): what a screen reader hears while dragging, in Spanish (dnd-kit's defaults are in English)
 const DRAG_ACCESSIBILITY: DndContextProps["accessibility"] = {
@@ -66,10 +84,16 @@ const DRAG_ACCESSIBILITY: DndContextProps["accessibility"] = {
     onDragStart: ({ active }) => translateText(es.dashboard.board.dragStart, { title: titleOf(active) }),
     // Only over a cell: the gaps between cells would announce "outside" at every step
     onDragOver: ({ active, over }) => {
+      const place = over ? placeOf(over) : undefined;
+      if (place) return translateText(es.dashboard.board.dragOverPlace, { title: titleOf(active), ...place });
+
       const cell = dropCellOf(over);
       return cell ? translateText(es.dashboard.board.dragOver, { title: titleOf(active), cell: cell.label }) : undefined;
     },
     onDragEnd: ({ active, over }) => {
+      const place = over ? placeOf(over) : undefined;
+      if (place) return translateText(es.dashboard.board.dragDroppedPlace, { title: titleOf(active), position: place.position });
+
       const cell = dropCellOf(over);
       return cell
         ? translateText(es.dashboard.board.dragDropped, { title: titleOf(active), cell: cell.label })
@@ -80,7 +104,7 @@ const DRAG_ACCESSIBILITY: DndContextProps["accessibility"] = {
 };
 
 //=====JV-1: THE WEEKLY BOARD: one lane per area × ("Sin fecha" + Monday…Sunday)=====
-export default function BoardGrid({ areas, tasks, weekStart, today, onAddTask, dragDisabled = false }: BoardGridProps) {
+export default function BoardGrid({ areas, tasks, weekStart, today, onAddTask }: BoardGridProps) {
   const { taskActions } = useBoard();
   const days = weekDays(weekStart);
   // JV-1 (U2.6.2): mouse only. The phone shows PhoneBoard instead, and the keyboard moves cards with "Mover a…"
@@ -96,11 +120,19 @@ export default function BoardGrid({ areas, tasks, weekStart, today, onAddTask, d
     setDragged(null);
 
     const drag = dragDataOf(active);
-    const cell = dropCellOf(over);
     // Dropped outside the cells
-    if (!drag || !cell || !over) return;
+    if (!drag || !over) return;
 
-    const move = moveFor(drag, String(over.id), cell);
+    // JV-1 (U2.6.3): dropped on a card of its own cell (cellUnderMouse only gives those) = a new order for that cell
+    const target = dragDataOf(over);
+    if (target) {
+      const ordered = moveInCell(cellOf(tasks, drag.task), drag.task, target.task);
+      if (ordered) taskActions.onReorder(drag.task, ordered);
+      return;
+    }
+
+    const cell = dropCellOf(over);
+    const move = cell ? moveFor(drag, String(over.id), cell) : null;
     if (move) taskActions.onMove(drag.task, move, "drag");
   };
 
@@ -116,8 +148,9 @@ export default function BoardGrid({ areas, tasks, weekStart, today, onAddTask, d
 
   return (
     <DndContext
-      // No sensors = no card can be picked up
-      sensors={dragDisabled ? NO_SENSORS : sensors}
+      // Always the same sensors: dnd-kit sets them up in an effect that breaks if their number changes.
+      // While another week loads, each card is disabled instead (BoardContext's dragDisabled, TaskCard)
+      sensors={sensors}
       collisionDetection={cellUnderMouse}
       measuring={MEASURING}
       accessibility={DRAG_ACCESSIBILITY}

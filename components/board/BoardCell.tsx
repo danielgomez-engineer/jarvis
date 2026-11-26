@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useDroppable } from "@dnd-kit/core";
+import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
 import { es } from "@/lib/i18n/es";
 import { translateText } from "@/lib/i18n/traslate";
-import { DropCell, cellId, dragDataOf, moveFor } from "./dragAndDrop";
+import { DropCell, cardId, cellId, dragDataOf, moveFor } from "./dragAndDrop";
 import TaskCard, { DraggableTaskCard } from "./TaskCard";
 import { Task } from "./types";
 
@@ -58,7 +59,14 @@ export default function BoardCell({ tasks, overdueTasks = [], isToday, label, fo
       {(overdueTasks.length > 0 || listed.length > 0) && (
         <ul className="space-y-1">
           {overdueTasks.map((task) => card(task, true))}
-          {listed.map((task) => card(task, false))}
+          {/* JV-1 (U2.6.3): desktop only, the cell's own cards can be put in another order (the overdue copies can't) */}
+          {dropId ? (
+            <SortableContext items={listed.map((task) => cardId(task.id, false))} strategy={verticalListSortingStrategy}>
+              {listed.map((task) => card(task, false))}
+            </SortableContext>
+          ) : (
+            listed.map((task) => card(task, false))
+          )}
         </ul>
       )}
 

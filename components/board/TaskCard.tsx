@@ -1,10 +1,12 @@
 import { useRef } from "react";
-import { useDraggable } from "@dnd-kit/core";
+import { DraggableSyntheticListeners, useDraggable } from "@dnd-kit/core";
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { Bars3BottomLeftIcon, CheckIcon } from "@heroicons/react/24/outline";
 import { es } from "@/lib/i18n/es";
 import { formatDayLabel } from "@/lib/dates/week";
 import { useBoard } from "./BoardContext";
-import { DragData, NOT_A_DRAG_HANDLE } from "./dragAndDrop";
+import { DragData, NOT_A_DRAG_HANDLE, cardId } from "./dragAndDrop";
 import TaskMenu, { TaskMenuHandle } from "./TaskMenu";
 import { Task } from "./types";
 
@@ -16,6 +18,8 @@ type TaskCardProps = {
   ref?: React.Ref<HTMLLIElement>;
   onMouseDown?: React.MouseEventHandler<HTMLLIElement>;
   dragging?: boolean;
+  // JV-1 (U2.6.3): the shift while its cell is being reordered (SortableTaskCard)
+  style?: React.CSSProperties;
 };
 
 // 300ms is the one animation "with taste" (ESTILOS §2.6); none if the person asked for reduced motion
@@ -25,13 +29,14 @@ const COMPLETE_TRANSITION = "transition-colors duration-300 motion-reduce:transi
 const DRAG_HOLE = "border-dashed border-line-strong *:invisible";
 
 //=====JV-1: TASK CARD (ESTILOS §4.C)=====
-export default function TaskCard({ task, showOverdue = false, ref, onMouseDown, dragging = false }: TaskCardProps) {
+export default function TaskCard({ task, showOverdue = false, ref, onMouseDown, dragging = false, style }: TaskCardProps) {
   const { taskActions } = useBoard();
   const menuRef = useRef<TaskMenuHandle>(null);
 
   return (
     <li
       ref={ref}
+      style={style}
       onMouseDown={onMouseDown}
       // JV-1 (U2.6.1): "m" opens the menu from anywhere in the card (e.g. with the focus on its check)
       onKeyDown={(e) => {
@@ -123,24 +128,59 @@ type DraggableTaskCardProps = {
 // A wrapper, so the phone (which also draws TaskCard) never touches dnd-kit.
 // Mouse only: the keyboard already moves cards with "Mover a…" (M, ESTILOS §3.7). That's why the card
 // doesn't get dnd-kit's button attributes: it would become a button with buttons inside.
-export function DraggableTaskCard({ task, showOverdue = false, fromCell }: DraggableTaskCardProps) {
-  const data: DragData = { task, fromCell, showOverdue };
-  const { setNodeRef, listeners, isDragging } = useDraggable({
-    // The overdue copy in "Hoy" needs its own id: the same task can also be in its own day
-    id: `${showOverdue ? "overdue" : "task"}:${task.id}`,
+export function DraggableTaskCard(props: DraggableTaskCardProps) {
+  // Two components because a hook can't be chosen with an "if" (rules of hooks)
+  return props.showOverdue ? <OverdueTaskCard {...props} /> : <SortableTaskCard {...props} />;
+}
+
+// The drag starts anywhere on the card except its check, its "⋯" and the open menu.
+// No listeners (disabled while a week loads) = no handler, so the card also loses its open-hand cursor
+const startDragOutsideControls = (listeners: DraggableSyntheticListeners): React.MouseEventHandler<HTMLLIElement> | undefined =>
+  listeners
+    ? (event) => {
+        if (!(event.target as Element).closest(NOT_A_DRAG_HANDLE)) listeners.onMouseDown(event);
+      }
+    : undefined;
+
+// JV-1 (U2.6.3): 150ms, the board's movement (ESTILOS §2.6). With reduced motion the other cards jump
+// to their place instead of sliding
+const SORT_TRANSITION = { duration: 150, easing: "ease" };
+const prefersReducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+//=====JV-1 (U2.6.3): THE CARD IN ITS OWN DAY: dragged to another cell (U2.6.2) or to another place in its cell=====
+// useSortable is useDraggable + useDroppable: while a card of the same cell is dragged over it, it slides
+// out of the way (the transform) to show where the dragged one would land
+function SortableTaskCard({ task, fromCell }: DraggableTaskCardProps) {
+  const { dragDisabled } = useBoard();
+  const data: DragData = { task, fromCell, showOverdue: false };
+  const { setNodeRef, listeners, isDragging, transform, transition } = useSortable({
+    id: cardId(task.id, false),
     data,
+    disabled: dragDisabled,
+    transition: prefersReducedMotion() ? null : SORT_TRANSITION,
   });
 
   return (
     <TaskCard
       ref={setNodeRef}
       task={task}
-      showOverdue={showOverdue}
       dragging={isDragging}
-      onMouseDown={(event) => {
-        if (!(event.target as Element).closest(NOT_A_DRAG_HANDLE)) listeners?.onMouseDown(event);
-      }}
+      // Translate only: Transform would also scale the card when the neighbor has another height
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      onMouseDown={startDragOutsideControls(listeners)}
     />
+  );
+}
+
+//=====JV-1 (U2.6.2): THE OVERDUE COPY IN "HOY": only moves to another cell=====
+function OverdueTaskCard({ task, fromCell }: DraggableTaskCardProps) {
+  const { dragDisabled } = useBoard();
+  const data: DragData = { task, fromCell, showOverdue: true };
+  // Its own id: the same task can also be in its own day
+  const { setNodeRef, listeners, isDragging } = useDraggable({ id: cardId(task.id, true), data, disabled: dragDisabled });
+
+  return (
+    <TaskCard ref={setNodeRef} task={task} showOverdue dragging={isDragging} onMouseDown={startDragOutsideControls(listeners)} />
   );
 }
 

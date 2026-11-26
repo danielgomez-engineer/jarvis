@@ -401,7 +401,7 @@ export default function DashboardPage() {
   //==========================JV-1 (U2.6.3): REORDER INSIDE A CELL==============================================================
   // Saves a cell's whole new order in one request (PUT /api/tasks/order: all or nothing). Optimistic, like a move,
   // but without a toast: the card is already in its new place, so a "moved" notice would only be noise.
-  // Shared with the drag inside a cell (U2.6.3 day 3).
+  // Shared by "Subir" / "Bajar" and the drag inside a cell (BoardGrid).
   const saveCellOrder = async (task: Task, ordered: Task[]) => {
     const before = new Map(ordered.map((item) => [item.id, item.position]));
     const setPositions = (positionOf: (id: number) => number | undefined) =>
@@ -488,6 +488,7 @@ export default function DashboardPage() {
     onToggleRepeat: handleToggleRepeat,
     onMove: handleMoveTask,
     onStep: handleStepTask,
+    onReorder: saveCellOrder,
     onDelete: handleDeleteTask,
   };
 
@@ -567,7 +568,8 @@ export default function DashboardPage() {
             {/* While another week loads, the current one dims (no layout jump) */}
             <div aria-busy={weekLoading} className={`transition-opacity duration-150 ${weekLoading ? "opacity-60" : ""}`}>
               {/* Every card reads the areas (for "Otra área"), today and the actions from here */}
-              <BoardProvider value={{ areas, tasks, today: currentDay, taskActions }}>
+              {/* JV-1 (U2.6.2): no dragging while another week loads: its answer would replace the cards and undo the move on screen */}
+              <BoardProvider value={{ areas, tasks, today: currentDay, taskActions, dragDisabled: weekLoading }}>
                 {/* Only one of the two is drawn: drawing both and hiding one with CSS would duplicate every card */}
                 {isPhone ? (
                   <PhoneBoard
@@ -580,14 +582,12 @@ export default function DashboardPage() {
                     onAddTask={openNewTaskIn}
                   />
                 ) : (
-                  // JV-1 (U2.6.2): no dragging while another week loads: its answer would replace the cards and undo the move on screen
                   <BoardGrid
                     areas={visibleAreas}
                     tasks={tasks}
                     weekStart={weekStart}
                     today={currentDay}
                     onAddTask={openNewTaskIn}
-                    dragDisabled={weekLoading}
                   />
                 )}
               </BoardProvider>

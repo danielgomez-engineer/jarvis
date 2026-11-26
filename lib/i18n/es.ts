@@ -141,6 +141,9 @@ export const es = {
       dragOver: "{title} sobre {cell}",
       dragDropped: "{title} soltada en {cell}",
       dragCancel: "{title} vuelve a su sitio",
+      // JV-1 (U2.6.3): reordering inside its own cell
+      dragOverPlace: "{title}, puesto {position} de {total}",
+      dragDroppedPlace: "{title} queda en el puesto {position}",
       dragInstructions: "Para mover una tarea sin arrastrar, abre su menú con la tecla M y elige Mover a.",
       markedUrgent: "{title} marcada como urgente",
       unmarkedUrgent: "{title} ya no es urgente",

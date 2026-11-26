@@ -18,19 +18,26 @@ export function cellOf(tasks: Task[], task: Task): Task[] {
 
 // Pending urgent → pending → done: a task only moves inside its own group (dragging a normal one above
 // an urgent one must not make it urgent, and a done one stays below the pending ones)
-const sameGroup = (a: Task, b: Task) => a.completed === b.completed && a.urgent === b.urgent;
+export const sameGroup = (a: Task, b: Task) => a.completed === b.completed && a.urgent === b.urgent;
 
-// The cell's new order after moving `task` one step up (-1) or down (1) inside its group.
-// null = it can't: it is already the first or the last of its group.
-export function stepInCell(cell: Task[], task: Task, step: -1 | 1): Task[] | null {
-  const index = cell.findIndex((other) => other.id === task.id);
-  const neighbor = cell[index + step];
-  if (index < 0 || !neighbor || !sameGroup(task, neighbor)) return null;
+// The cell's new order after putting `task` where `target` is (the drag inside a cell, day 3).
+// null = nothing to save: it's the same card, a card of another group, or not in this cell.
+export function moveInCell(cell: Task[], task: Task, target: Task): Task[] | null {
+  const from = cell.findIndex((other) => other.id === task.id);
+  const to = cell.findIndex((other) => other.id === target.id);
+  if (from < 0 || to < 0 || from === to || !sameGroup(task, target)) return null;
 
   const next = [...cell];
-  next[index] = neighbor;
-  next[index + step] = task;
+  next.splice(from, 1);
+  next.splice(to, 0, task);
   return next;
+}
+
+// One step up (-1) or down (1): "Subir" / "Bajar" in the menu. The same rule as the drag, with the neighbor as target.
+// null = it can't: it is already the first or the last of its group.
+export function stepInCell(cell: Task[], task: Task, step: -1 | 1): Task[] | null {
+  const neighbor = cell[cell.findIndex((other) => other.id === task.id) + step];
+  return neighbor ? moveInCell(cell, task, neighbor) : null;
 }
 
 // Overdue = a past day and not done (spec 4.2). Calculated here, never stored.

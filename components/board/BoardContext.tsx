@@ -14,6 +14,8 @@ type BoardContextValue = {
   // "YYYY-MM-DD" in the person's time zone
   today: string;
   taskActions: TaskActions;
+  // JV-1 (U2.6.2): true while another week loads: no card can be picked up (desktop drag)
+  dragDisabled: boolean;
 };
 
 const BoardContext = createContext<BoardContextValue | null>(null);
