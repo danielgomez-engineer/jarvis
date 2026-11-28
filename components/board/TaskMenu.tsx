@@ -18,9 +18,9 @@ import {
 import { es } from "@/lib/i18n/es";
 import { translateText } from "@/lib/i18n/traslate";
 import { addDays } from "@/lib/dates/week";
-import { PHONE_QUERY } from "@/lib/ui/media";
 import AreaDot from "./AreaDot";
 import { useBoard } from "./BoardContext";
+import { MENU_ITEM, MENU_PANEL, MENU_SECTION_LABEL, MENU_SEPARATOR, keepTabInside, menuItems, placeMenu } from "./menu";
 import { cellOf, stepInCell } from "./sortTasks";
 import { Task } from "./types";
 
@@ -36,46 +36,12 @@ type TaskMenuProps = {
 
 type View = "main" | "pickDay" | "pickArea";
 
-// w-56 below; used to keep the menu inside the screen
-const MENU_WIDTH = 224;
-const GAP = 4;
-const EDGE = 8;
-// If there is less room than this below the button, it opens upwards (when above has more room)
-const PREFERRED_HEIGHT = 340;
-
-const ITEM =
-  "flex w-full items-center gap-2 rounded-control px-3 py-2 text-left text-sm transition-colors duration-150 hover:bg-surface-sunken focus-visible:bg-surface-sunken focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-sm:min-h-11";
-const SECTION_LABEL = "px-3 pb-1 pt-2 text-xs font-medium uppercase tracking-wide text-foreground-secondary";
-const SEPARATOR = "my-1 border-t border-line";
-
-// Desktop: next to the "⋯" button, below it or above if it doesn't fit, never off-screen.
-// Phone: no coordinates; the classes turn it into a bottom sheet.
-function placeMenu(menu: HTMLElement, trigger: HTMLElement) {
-  if (window.matchMedia(PHONE_QUERY).matches) {
-    menu.style.cssText = "";
-    return;
-  }
-
-  const rect = trigger.getBoundingClientRect();
-  const spaceBelow = window.innerHeight - rect.bottom - GAP - EDGE;
-  const spaceAbove = rect.top - GAP - EDGE;
-  const openBelow = spaceBelow >= PREFERRED_HEIGHT || spaceBelow >= spaceAbove;
-  const left = Math.min(Math.max(EDGE, rect.right - MENU_WIDTH), window.innerWidth - MENU_WIDTH - EDGE);
-
-  Object.assign(menu.style, {
-    left: `${left}px`,
-    right: "auto",
-    top: openBelow ? `${rect.bottom + GAP}px` : "auto",
-    bottom: openBelow ? "auto" : `${window.innerHeight - rect.top + GAP}px`,
-    maxHeight: `${openBelow ? spaceBelow : spaceAbove}px`,
-  });
-}
 
 //=====JV-1 (U2.6.1): TASK MENU "⋯" — MOVE, URGENT, DELETE (ESTILOS §4.F)=====
 // Native popover: it renders on top of everything (the board's sideways scroll can't cut it),
 // and Escape or a click outside close it without extra code.
 export default function TaskMenu({ task, ref, reorderable = true }: TaskMenuProps) {
-  const { areas, tasks, today, taskActions } = useBoard();
+  const { areas, tasks, today, taskActions, dragDisabled } = useBoard();
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>("main");
   const [pickedDay, setPickedDay] = useState("");
@@ -122,7 +88,7 @@ export default function TaskMenu({ task, ref, reorderable = true }: TaskMenuProp
 
   // ↑/↓ move between options, and Tab stays inside while the menu is open
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>("button:not(:disabled), input") ?? []);
+    const items = menuItems(menuRef.current);
     const index = items.indexOf(document.activeElement as HTMLElement);
     const inDateField = (e.target as HTMLElement).tagName === "INPUT";
 
@@ -130,22 +96,16 @@ export default function TaskMenu({ task, ref, reorderable = true }: TaskMenuProp
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;
       items[(index + step + items.length) % items.length]?.focus();
-    } else if (e.key === "Tab" && items.length > 0) {
-      const last = items.length - 1;
-      if (!e.shiftKey && index === last) {
-        e.preventDefault();
-        items[0].focus();
-      } else if (e.shiftKey && index <= 0) {
-        e.preventDefault();
-        items[last].focus();
-      }
+    } else {
+      keepTabInside(e, items);
     }
   };
 
   const tomorrow = addDays(today, 1);
   const otherAreas = areas.filter((area) => area.id !== task.areaId);
   // JV-1 (U2.6.3): only while the menu is open (every card has a menu; no need to sort each cell for closed ones)
-  const cell = open && reorderable ? cellOf(tasks, task) : [];
+  // Not while another week loads (dragDisabled): its answer would bring the old order back, like with a drag
+  const cell = open && reorderable && !dragDisabled ? cellOf(tasks, task) : [];
   const canStepUp = stepInCell(cell, task, -1) !== null;
   const canStepDown = stepInCell(cell, task, 1) !== null;
 
@@ -165,7 +125,8 @@ export default function TaskMenu({ task, ref, reorderable = true }: TaskMenuProp
         title={es.dashboard.board.menuHint}
         // The page looks for it after a move, to give the keyboard focus back to the card
         data-task-trigger={task.id}
-        className="-m-1 shrink-0 rounded-control p-1 text-foreground-secondary transition-colors duration-150 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent max-sm:m-0 max-sm:flex max-sm:size-11 max-sm:items-center max-sm:justify-center max-sm:focus-visible:-outline-offset-2 aria-expanded:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100"
+        // JV-1 (U2.7.1): with a mouse it floats over the card's corner, so its hidden place doesn't narrow the title
+        className="-m-1 shrink-0 rounded-control p-1 sm:[@media(hover:hover)]:absolute sm:[@media(hover:hover)]:right-2 sm:[@media(hover:hover)]:top-1.5 sm:[@media(hover:hover)]:bg-surface text-foreground-secondary transition-colors duration-150 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent max-sm:m-0 max-sm:flex max-sm:size-11 max-sm:items-center max-sm:justify-center max-sm:focus-visible:-outline-offset-2 aria-expanded:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100"
       >
         <EllipsisHorizontalIcon aria-hidden="true" className="size-4" />
       </button>
@@ -192,7 +153,7 @@ export default function TaskMenu({ task, ref, reorderable = true }: TaskMenuProp
           }
         }}
         onKeyDown={handleKeyDown}
-        className="fixed m-0 w-56 overflow-y-auto rounded-control border border-line bg-surface p-1 text-foreground shadow-float transition-[opacity,translate,display,overlay] duration-200 transition-discrete starting:opacity-0 motion-reduce:transition-none max-sm:inset-x-0 max-sm:bottom-0 max-sm:top-auto max-sm:max-h-[80vh] max-sm:w-full max-sm:rounded-b-none max-sm:rounded-t-panel max-sm:border-x-0 max-sm:border-b-0 max-sm:p-2 max-sm:pb-[max(0.5rem,env(safe-area-inset-bottom))] max-sm:starting:translate-y-4 max-sm:backdrop:bg-black/30"
+        className={MENU_PANEL}
       >
         {view === "main" && (
           <>
@@ -206,34 +167,34 @@ export default function TaskMenu({ task, ref, reorderable = true }: TaskMenuProp
               )}
             </div>
 
-            <p className={SECTION_LABEL}>{es.dashboard.board.moveTo}</p>
+            <p className={MENU_SECTION_LABEL}>{es.dashboard.board.moveTo}</p>
             {/* Options that would change nothing are hidden (e.g. "Hoy" for a task that is already today) */}
             {task.dueDate !== today && (
-              <button type="button" className={ITEM} onClick={() => closeAndRun(() => taskActions.onMove(task, { dueDate: today }))}>
+              <button type="button" className={MENU_ITEM} onClick={() => closeAndRun(() => taskActions.onMove(task, { dueDate: today }))}>
                 <SunIcon aria-hidden="true" className="size-4 shrink-0" />
                 {es.dashboard.board.moveToday}
               </button>
             )}
             {task.dueDate !== tomorrow && (
-              <button type="button" className={ITEM} onClick={() => closeAndRun(() => taskActions.onMove(task, { dueDate: tomorrow }))}>
+              <button type="button" className={MENU_ITEM} onClick={() => closeAndRun(() => taskActions.onMove(task, { dueDate: tomorrow }))}>
                 <ArrowRightIcon aria-hidden="true" className="size-4 shrink-0" />
                 {es.dashboard.board.moveTomorrow}
               </button>
             )}
-            <button type="button" className={ITEM} onClick={openPickDay}>
+            <button type="button" className={MENU_ITEM} onClick={openPickDay}>
               <CalendarDaysIcon aria-hidden="true" className="size-4 shrink-0" />
               <span className="flex-1">{es.dashboard.board.movePickDay}</span>
               <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-foreground-secondary" />
             </button>
             {/* A repeated task always needs a day (the API answers 400), so it can't go to "Sin fecha" */}
             {task.dueDate !== null && !task.repeatsWeekly && (
-              <button type="button" className={ITEM} onClick={() => closeAndRun(() => taskActions.onMove(task, { dueDate: null }))}>
+              <button type="button" className={MENU_ITEM} onClick={() => closeAndRun(() => taskActions.onMove(task, { dueDate: null }))}>
                 <InboxIcon aria-hidden="true" className="size-4 shrink-0" />
                 {es.dashboard.board.moveNoDate}
               </button>
             )}
             {otherAreas.length > 0 && (
-              <button type="button" className={ITEM} onClick={() => setView("pickArea")}>
+              <button type="button" className={MENU_ITEM} onClick={() => setView("pickArea")}>
                 <TagIcon aria-hidden="true" className="size-4 shrink-0" />
                 <span className="flex-1">{es.dashboard.board.moveOtherArea}</span>
                 <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-foreground-secondary" />
@@ -242,43 +203,43 @@ export default function TaskMenu({ task, ref, reorderable = true }: TaskMenuProp
 
             {/* JV-1 (U2.6.3): the keyboard and phone way to reorder (ESTILOS §3.7). Hidden at the edge of its group,
                 like the other options that would change nothing */}
-            {(canStepUp || canStepDown) && <div role="separator" className={SEPARATOR} />}
+            {(canStepUp || canStepDown) && <div role="separator" className={MENU_SEPARATOR} />}
             {canStepUp && (
-              <button type="button" className={ITEM} onClick={() => closeAndRun(() => taskActions.onStep(task, -1))}>
+              <button type="button" className={MENU_ITEM} onClick={() => closeAndRun(() => taskActions.onStep(task, -1))}>
                 <ArrowUpIcon aria-hidden="true" className="size-4 shrink-0" />
                 {es.dashboard.board.stepUp}
               </button>
             )}
             {canStepDown && (
-              <button type="button" className={ITEM} onClick={() => closeAndRun(() => taskActions.onStep(task, 1))}>
+              <button type="button" className={MENU_ITEM} onClick={() => closeAndRun(() => taskActions.onStep(task, 1))}>
                 <ArrowDownIcon aria-hidden="true" className="size-4 shrink-0" />
                 {es.dashboard.board.stepDown}
               </button>
             )}
 
-            <div role="separator" className={SEPARATOR} />
-            <button type="button" className={ITEM} onClick={() => closeAndRun(() => taskActions.onToggleUrgent(task))}>
+            <div role="separator" className={MENU_SEPARATOR} />
+            <button type="button" className={MENU_ITEM} onClick={() => closeAndRun(() => taskActions.onToggleUrgent(task))}>
               <ExclamationCircleIcon aria-hidden="true" className="size-4 shrink-0" />
               {task.urgent ? es.dashboard.board.unmarkUrgent : es.dashboard.board.markUrgent}
             </button>
             {/* JV-1 (U2.5.2): only a task with a day can repeat (its weekday is the one it repeats on).
                 A done task can't start repeating: from then on each week has its own check, so it would show as pending. */}
             {task.dueDate !== null && (task.repeatsWeekly || !task.completed) && (
-              <button type="button" className={ITEM} onClick={() => closeAndRun(() => taskActions.onToggleRepeat(task))}>
+              <button type="button" className={MENU_ITEM} onClick={() => closeAndRun(() => taskActions.onToggleRepeat(task))}>
                 <ArrowPathIcon aria-hidden="true" className="size-4 shrink-0" />
                 {task.repeatsWeekly ? es.dashboard.board.stopRepeatAction : es.dashboard.board.repeatAction}
               </button>
             )}
 
-            <div role="separator" className={SEPARATOR} />
+            <div role="separator" className={MENU_SEPARATOR} />
             {/* Red = delete (ESTILOS §2.1). It still asks before deleting (C1). */}
-            <button type="button" className={`${ITEM} text-danger`} onClick={() => closeAndRun(() => taskActions.onDelete(task))}>
+            <button type="button" className={`${MENU_ITEM} text-danger`} onClick={() => closeAndRun(() => taskActions.onDelete(task))}>
               <TrashIcon aria-hidden="true" className="size-4 shrink-0" />
               {es.dashboard.board.deleteAction}
             </button>
 
             {/* Phone bottom sheet: a clear way out at the end (ESTILOS §4.F) */}
-            <button type="button" className={`${ITEM} mt-1 justify-center font-medium sm:hidden`} onClick={close}>
+            <button type="button" className={`${MENU_ITEM} mt-1 justify-center font-medium sm:hidden`} onClick={close}>
               {es.dashboard.board.closeMenu}
             </button>
           </>
@@ -328,20 +289,20 @@ export default function TaskMenu({ task, ref, reorderable = true }: TaskMenuProp
 
         {view === "pickArea" && (
           <>
-            <p className={SECTION_LABEL}>{es.dashboard.board.pickAreaTitle}</p>
+            <p className={MENU_SECTION_LABEL}>{es.dashboard.board.pickAreaTitle}</p>
             {otherAreas.map((area) => (
               <button
                 key={area.id}
                 type="button"
-                className={ITEM}
+                className={MENU_ITEM}
                 onClick={() => closeAndRun(() => taskActions.onMove(task, { areaId: area.id }))}
               >
                 <AreaDot color={area.color} />
                 <span className="min-w-0 flex-1 truncate">{area.name}</span>
               </button>
             ))}
-            <div role="separator" className={SEPARATOR} />
-            <button type="button" className={`${ITEM} text-foreground-secondary`} onClick={() => setView("main")}>
+            <div role="separator" className={MENU_SEPARATOR} />
+            <button type="button" className={`${MENU_ITEM} text-foreground-secondary`} onClick={() => setView("main")}>
               {es.dashboard.board.back}
             </button>
           </>

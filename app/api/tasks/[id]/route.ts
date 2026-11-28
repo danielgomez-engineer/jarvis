@@ -80,7 +80,9 @@ export async function PATCH(
     }
 
     // JV-1: moving to another cell without a position → last in the new cell
-    const newPosition = position ?? (changesCell ? await nextPositionInCell(newAreaId, newDueDay) : undefined);
+    // The day asked for, not newDueDay: a repeated task's first day can be weeks before the cell it was dropped on
+    const cellDay = dueDate ? toDateOnly(dueDate) : newDueDay;
+    const newPosition = position ?? (changesCell ? await nextPositionInCell(newAreaId, cellDay) : undefined);
 
     //7. we update away the task (Prisma ignores undefined fields)
     const updatedTask = await prisma.task.update({

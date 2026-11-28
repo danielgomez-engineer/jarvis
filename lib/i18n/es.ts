@@ -193,6 +193,18 @@ export const es = {
       nameLabel: "Nombre del área nueva",
       namePlaceholder: "Ej.: Inglés",
       created: "Área {name} creada",
+      // JV-1 (U2.6.3): order of the areas
+      orderButton: "Ordenar",
+      orderTitle: "Orden de las áreas",
+      orderHint: "Arrastra un área con el mouse para cambiarla de lugar",
+      moveUp: "Subir {name}",
+      moveDown: "Bajar {name}",
+      orderDone: "Listo",
+      // Read by screen readers after each move and while dragging a chip
+      place: "{name}, puesto {position} de {total}",
+      dragStart: "Moviendo {name}",
+      dropped: "{name} queda en el puesto {position}",
+      dragCancel: "{name} vuelve a su sitio",
     },
 
     newTask: {
@@ -220,7 +232,8 @@ export const es = {
     TASK_NOT_FOUND: "No encontramos esa tarea. Puede que ya se haya eliminado",
     AREA_ALREADY_EXISTS: "Ya tienes un área con ese nombre",
     AREA_NOT_FOUND: "No encontramos esa área. Puede que ya se haya eliminado",
-    INVALID_AREA_ORDER: "No pudimos guardar el nuevo orden. Recarga e inténtalo de nuevo",
+    // The board reloads the week on its own after this error (page.tsx, handleReorderAreas)
+    INVALID_AREA_ORDER: "No pudimos guardar el nuevo orden: tus áreas cambiaron. Ya las actualizamos, inténtalo de nuevo",
     NOT_A_REPEAT_DAY: "Esa tarea no se repite ese día",
     // The board reloads the week on its own after this error (page.tsx, saveCellOrder)
     INVALID_TASK_ORDER: "No pudimos guardar el nuevo orden: el tablero cambió. Ya lo actualizamos, inténtalo de nuevo",

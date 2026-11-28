@@ -75,11 +75,13 @@ export default function BoardCell({ tasks, overdueTasks = [], isToday, label, fo
           type="button"
           aria-expanded={showDone}
           onClick={() => setShowDone((current) => !current)}
-          className="flex items-center gap-1 rounded-control px-1 py-0.5 text-xs max-sm:min-h-11 text-foreground-secondary transition-colors duration-150 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+          // JV-1 (U2.7.1): main text color: the secondary one only reached 4.39:1 on the sunken cell (needs 4.5:1).
+          // The chevron keeps the secondary color, so the toggle still reads as a quiet control
+          className="flex items-center gap-1 rounded-control px-1 py-0.5 text-xs max-sm:min-h-11 text-foreground transition-colors duration-150 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
         >
           <ChevronDownIcon
             aria-hidden="true"
-            className={`size-3.5 transition-transform duration-150 motion-reduce:transition-none ${showDone ? "rotate-180" : ""}`}
+            className={`size-3.5 text-foreground-secondary transition-transform duration-150 motion-reduce:transition-none ${showDone ? "rotate-180" : ""}`}
           />
           {showDone
             ? es.dashboard.board.hideDone
