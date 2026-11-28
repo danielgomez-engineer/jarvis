@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useDroppable } from "@dnd-kit/core";
+import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
 import { es } from "@/lib/i18n/es";
 import { translateText } from "@/lib/i18n/traslate";
-import { DropCell, cellId, dragDataOf, moveFor } from "./dragAndDrop";
+import { DropCell, cardId, cellId, dragDataOf, moveFor } from "./dragAndDrop";
 import TaskCard, { DraggableTaskCard } from "./TaskCard";
 import { Task } from "./types";
 
@@ -58,7 +59,14 @@ export default function BoardCell({ tasks, overdueTasks = [], isToday, label, fo
       {(overdueTasks.length > 0 || listed.length > 0) && (
         <ul className="space-y-1">
           {overdueTasks.map((task) => card(task, true))}
-          {listed.map((task) => card(task, false))}
+          {/* JV-1 (U2.6.3): desktop only, the cell's own cards can be put in another order (the overdue copies can't) */}
+          {dropId ? (
+            <SortableContext items={listed.map((task) => cardId(task.id, false))} strategy={verticalListSortingStrategy}>
+              {listed.map((task) => card(task, false))}
+            </SortableContext>
+          ) : (
+            listed.map((task) => card(task, false))
+          )}
         </ul>
       )}
 
@@ -67,11 +75,13 @@ export default function BoardCell({ tasks, overdueTasks = [], isToday, label, fo
           type="button"
           aria-expanded={showDone}
           onClick={() => setShowDone((current) => !current)}
-          className="flex items-center gap-1 rounded-control px-1 py-0.5 text-xs max-sm:min-h-11 text-foreground-secondary transition-colors duration-150 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+          // JV-1 (U2.7.1): main text color: the secondary one only reached 4.39:1 on the sunken cell (needs 4.5:1).
+          // The chevron keeps the secondary color, so the toggle still reads as a quiet control
+          className="flex items-center gap-1 rounded-control px-1 py-0.5 text-xs max-sm:min-h-11 text-foreground transition-colors duration-150 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
         >
           <ChevronDownIcon
             aria-hidden="true"
-            className={`size-3.5 transition-transform duration-150 motion-reduce:transition-none ${showDone ? "rotate-180" : ""}`}
+            className={`size-3.5 text-foreground-secondary transition-transform duration-150 motion-reduce:transition-none ${showDone ? "rotate-180" : ""}`}
           />
           {showDone
             ? es.dashboard.board.hideDone

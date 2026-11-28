@@ -38,5 +38,9 @@ export type TaskActions = {
   onToggleRepeat: (task: Task) => void;
   // JV-1 (U2.6.2): `by` says where the move came from; only "Mover a…" moves the keyboard focus with the card
   onMove: (task: Task, move: TaskMove, by?: "menu" | "drag") => void;
+  // JV-1 (U2.6.3): one step up (-1) or down (1) inside its cell ("Subir" / "Bajar" in the menu)
+  onStep: (task: Task, step: -1 | 1) => void;
+  // JV-1 (U2.6.3): save a cell's whole new order (a drag inside the cell). `ordered` = every task of that cell
+  onReorder: (task: Task, ordered: Task[]) => void;
   onDelete: (task: Task) => void;
 };

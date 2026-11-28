@@ -9,6 +9,7 @@ import { highlight } from "@/lib/i18n/highlight";
 import { ApiResult, apiRequest } from "@/lib/api/request";
 import { addDays, formatDayLabel, formatDayMonthLabel, sameWeekdayIn, startOfWeek, today, weekDays } from "@/lib/dates/week";
 import { useIsPhone } from "@/lib/ui/useIsPhone";
+import { useSequentialSaves } from "@/lib/ui/useSequentialSaves";
 import AreaSelector from "@/components/board/AreaSelector";
 import { BoardProvider } from "@/components/board/BoardContext";
 import BoardError from "@/components/board/BoardError";
@@ -18,6 +19,8 @@ import FirstAreaForm from "@/components/board/FirstAreaForm";
 import NewTaskForm from "@/components/board/NewTaskForm";
 import PhoneBoard, { DAY_SLOTS } from "@/components/board/PhoneBoard";
 import WeekNav from "@/components/board/WeekNav";
+import { cellId } from "@/components/board/dragAndDrop";
+import { cellOf, stepInCell } from "@/components/board/sortTasks";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Area, DaySlot, Task, TaskActions, TaskMove } from "@/components/board/types";
 import { ErrorCode } from "@/lib/errors/codes";
@@ -42,6 +45,16 @@ async function fetchWeek(start: string) {
     apiRequest<Task[]>(`/api/tasks?weekStart=${start}&today=${today()}`),
   ]);
   return { areasResult, tasksResult };
+}
+
+// JV-1 (U2.6.3): the areas sorted like `ids`, with positions 0…n. An area that isn't in `ids`
+// (created after that order was saved) goes after the others, keeping its place among them
+function inOrder(areas: Area[], ids: number[]): Area[] {
+  const rank = (area: Area) => {
+    const index = ids.indexOf(area.id);
+    return index < 0 ? ids.length : index;
+  };
+  return [...areas].sort((a, b) => rank(a) - rank(b)).map((area, index) => ({ ...area, position: index }));
 }
 
 // JV-1 (U2.4.4): the phone opens on today when the week has it, else on Monday (spec 2.2)
@@ -85,6 +98,19 @@ export default function DashboardPage() {
   // After the first good load, errors are toasts and the board stays on screen
   const hasLoaded = useRef(false);
 
+  // JV-1 (U2.6.3): reorder saves go one at a time (useSequentialSaves). While some are on their way, these keep
+  // the last order the server CONFIRMED, so a failure goes back to it (null = nothing pending)
+  // Destructured: run/settled are stable (useCallback), the object around them is new on every render
+  const { run: saveAreaOrder, settled: areaOrderSettled } = useSequentialSaves();
+  // Every write that changes a cell (create, edit, move, delete, reorder) shares one line: the server only accepts
+  // an order that lists exactly the cell's tasks, so it must already know about the move made just before
+  const { run: queueTaskWrite, settled: taskWritesSettled } = useSequentialSaves();
+  // How many times each cell was reordered: undoing a move only restores its old position if its cell didn't change
+  const cellReorders = useRef(new Map<string, number>());
+  const confirmedAreaOrder = useRef<number[] | null>(null);
+  // One entry per cell with saves on their way: task id → the position the server has
+  const confirmedPositions = useRef(new Map<string, Map<number, number>>());
+
   // Toast with the API error. A 401 anywhere (also in actions) = the session expired → login with a notice (spec 5)
   const showError = useCallback(
     (failure: ApiFailure) => {
@@ -94,7 +120,8 @@ export default function DashboardPage() {
         return;
       }
 
-      toast.error(translateError(failure.code), { duration: ERROR_TOAST_MS });
+      // Same id = the same error twice (a failed save and its reload, offline) shows one toast
+      toast.error(translateError(failure.code), { id: failure.code, duration: ERROR_TOAST_MS });
     },
     [router],
   );
@@ -106,7 +133,10 @@ export default function DashboardPage() {
       const loadId = ++latestLoad.current;
       requestedWeek.current = start;
 
-      fetchWeek(start).then(({ areasResult, tasksResult }) => {
+      // JV-1 (U2.6.3): first wait for any reorder still being saved, or this load could bring back the old order
+      const saved = Promise.all([areaOrderSettled(), taskWritesSettled()]);
+
+      saved.then(() => fetchWeek(start)).then(({ areasResult, tasksResult }) => {
         if (loadId !== latestLoad.current) return;
 
         setWeekLoading(false);
@@ -134,7 +164,7 @@ export default function DashboardPage() {
         setStatus("ready");
       });
     },
-    [showError],
+    [showError, areaOrderSettled, taskWritesSettled],
   );
 
   const loadUserName = useCallback(() => {
@@ -161,6 +191,20 @@ export default function DashboardPage() {
     },
     [loadWeek],
   );
+
+  // JV-1 (U2.6.3): after a save that failed. The week asked for LAST (never cancels a week change),
+  // and marked as loading, so nothing can be reordered until it arrives
+  const reloadBoard = () => {
+    const week = requestedWeek.current ?? weekStart;
+    if (week) goToWeek(week);
+  };
+
+  // JV-1 (U2.6.3): a save that failed (or took too long, and may have been saved anyway): the screen goes back at once,
+  // and then loads what the server really has, once the saves still waiting have finished
+  const showSaveError = (failure: ApiFailure) => {
+    showError(failure);
+    if (failure.status !== 401) reloadBoard();
+  };
 
   const moveWeeks = useCallback(
     (amount: number) => {
@@ -260,13 +304,38 @@ export default function DashboardPage() {
     return area !== null;
   };
 
+  // JV-1 (U2.6.3): the areas in a new order (chips and lanes follow it). Optimistic and without a toast, like
+  // reordering tasks: PUT /api/areas/order saves the whole list or nothing; if it fails, the old order comes back.
+  const handleReorderAreas = async (ordered: Area[]) => {
+    const ids = ordered.map((area) => area.id);
+    confirmedAreaOrder.current ??= areas.map((area) => area.id);
+    setAreas(inOrder(ordered, ids));
+    // A task being written keeps its area, even if another one is now the first (it would also clear the title)
+    if (newTaskOpen && targetArea) setNewTaskAreaId(targetArea.id);
+
+    const { result, isNewest } = await saveAreaOrder("areas", () => apiRequest("/api/areas/order", { method: "PUT", body: { ids } }));
+    if (result.ok) confirmedAreaOrder.current = ids;
+    // A newer order is on its way: its answer decides what the screen shows
+    if (!isNewest) return;
+
+    const confirmed = confirmedAreaOrder.current;
+    confirmedAreaOrder.current = null;
+    if (result.ok) return;
+
+    // Back to the last order the server saved. Only the ORDER goes back: an area created meanwhile stays
+    if (confirmed) setAreas((current) => inOrder(current, confirmed));
+    showSaveError(result);
+  };
+
   const handleCreateTask = async (title: string): Promise<boolean> => {
     if (!targetArea) return false;
 
-    const result = await apiRequest<Task>("/api/tasks", { method: "POST", body: { title, areaId: targetArea.id } });
+    const { result } = await queueTaskWrite("create", () =>
+      apiRequest<Task>("/api/tasks", { method: "POST", body: { title, areaId: targetArea.id } }),
+    );
 
     if (!result.ok) {
-      showError(result);
+      showSaveError(result);
       return false;
     }
 
@@ -279,7 +348,15 @@ export default function DashboardPage() {
   // The change shows at once; if the server says no, the task goes back to how it was and a toast explains why.
   // The screen never keeps showing something the server didn't save (spec 5).
   // `body` is what the API receives, when it isn't exactly `changes` (undoing a move also restores the position).
-  const replaceTask = (next: Task) => setTasks((current) => current.map((item) => (item.id === next.id ? next : item)));
+  // JV-1 (U2.6.3): the position only comes with a change of cell; otherwise the one on screen stays, because the
+  // cell may have been reordered while this change was on its way
+  const replaceTask = (next: Task, changesCell: boolean) =>
+    setTasks((current) =>
+      current.map((item) => {
+        if (item.id !== next.id) return item;
+        return changesCell ? next : { ...next, position: item.position };
+      }),
+    );
 
   // JV-1 (U2.5.2): a repeated task is shown the way GET shows it (placeInWeek): on its weekday inside the week
   // on screen. Needed because the server answers its FIRST day and its own (unused) `completed`, and because
@@ -297,19 +374,20 @@ export default function DashboardPage() {
   };
 
   const updateTask = async (task: Task, changes: Partial<Task>, body: object = changes): Promise<Task | null> => {
-    replaceTask(showInWeek({ ...task, ...changes }, task, changes));
+    const changesCell = "areaId" in changes || "dueDate" in changes;
+    replaceTask(showInWeek({ ...task, ...changes }, task, changes), changesCell);
 
-    const result = await apiRequest<Task>(`/api/tasks/${task.id}`, { method: "PATCH", body });
+    const { result } = await queueTaskWrite(`task:${task.id}`, () => apiRequest<Task>(`/api/tasks/${task.id}`, { method: "PATCH", body }));
 
     if (!result.ok) {
-      replaceTask(task);
-      showError(result);
+      replaceTask(task, changesCell);
+      showSaveError(result);
       return null;
     }
 
     // The server's version: it may have changed more (e.g. the position in the new cell)
     const saved = showInWeek(result.data, task, changes);
-    replaceTask(saved);
+    replaceTask(saved, changesCell);
     return saved;
   };
 
@@ -317,13 +395,13 @@ export default function DashboardPage() {
   // completion (PUT/DELETE, U2.5.1) instead of touching `completed`. Optimistic, like any other change.
   const setRepeatDone = async (task: Task, completed: boolean): Promise<Task | null> => {
     const next = { ...task, completed };
-    replaceTask(next);
+    replaceTask(next, false);
 
     const result = await apiRequest(`/api/tasks/${task.id}/completions/${task.dueDate}`, { method: completed ? "PUT" : "DELETE" });
 
     if (!result.ok) {
-      replaceTask(task);
-      showError(result);
+      replaceTask(task, false);
+      showSaveError(result);
       return null;
     }
 
@@ -373,6 +451,8 @@ export default function DashboardPage() {
     });
 
   const handleMoveTask = async (task: Task, move: TaskMove, by: "menu" | "drag" = "menu") => {
+    const fromCell = cellId(task.areaId, task.dueDate);
+    const reordersBefore = cellReorders.current.get(fromCell);
     const saving = updateTask(task, move);
     // JV-1 (U2.6.2): after "Mover a…" the keyboard focus follows the card. After a mouse drag it stays where it was:
     // moving it would only leave the card's "⋯" showing for no reason
@@ -390,11 +470,69 @@ export default function DashboardPage() {
         label: es.dashboard.board.undo,
         onClick: () => {
           // `completed` only for the screen: a repeated task goes back to a day that may already be done
-          updateTask(updated, { ...before, completed: task.completed }, { ...before, position: task.position });
+          // Its old cell was reordered meanwhile: its old position belongs to another card now, so it goes last
+          const samePlace = cellReorders.current.get(fromCell) === reordersBefore;
+          const body = samePlace ? { ...before, position: task.position } : before;
+          updateTask(updated, { ...before, completed: task.completed }, body);
           focusTaskMenu(task.id);
         },
       },
     });
+  };
+
+  //==========================JV-1 (U2.6.3): REORDER INSIDE A CELL==============================================================
+  // Saves a cell's whole new order in one request (PUT /api/tasks/order: all or nothing). Optimistic, like a move,
+  // but without a toast: the card is already in its new place, so a "moved" notice would only be noise.
+  // Shared by "Subir" / "Bajar" and the drag inside a cell (BoardGrid).
+  const saveCellOrder = async (task: Task, ordered: Task[]) => {
+    const setPositions = (positions: Map<number, number>) =>
+      setTasks((current) => current.map((item) => {
+        const position = positions.get(item.id);
+        return position === undefined ? item : { ...item, position };
+      }));
+
+    // The first time a task enters this run of saves, keep the position the server has for it
+    const cell = cellId(task.areaId, task.dueDate);
+    const confirmed = confirmedPositions.current.get(cell) ?? new Map<number, number>();
+    confirmedPositions.current.set(cell, confirmed);
+    cellReorders.current.set(cell, (cellReorders.current.get(cell) ?? 0) + 1);
+    for (const item of ordered) {
+      if (!confirmed.has(item.id)) confirmed.set(item.id, item.position);
+    }
+
+    // Positions 0…n, the same numbers the server will save
+    const after = new Map(ordered.map((item, index) => [item.id, index]));
+    setPositions(after);
+
+    const { result, isNewest } = await queueTaskWrite(cell, () =>
+      apiRequest("/api/tasks/order", {
+        method: "PUT",
+        body: { areaId: task.areaId, dueDate: task.dueDate, ids: ordered.map((item) => item.id) },
+      }),
+    );
+    if (result.ok) after.forEach((position, id) => confirmed.set(id, position));
+    // A newer order of this cell is on its way: its answer decides what the screen shows
+    if (!isNewest) return;
+
+    confirmedPositions.current.delete(cell);
+    if (result.ok) {
+      // Again: the answer to a move made just before may have put its own position on screen meanwhile
+      setPositions(after);
+      return;
+    }
+
+    // Back to the last positions the server saved
+    setPositions(confirmed);
+    showSaveError(result);
+  };
+
+  const handleStepTask = (task: Task, step: -1 | 1) => {
+    const ordered = stepInCell(cellOf(tasks, task), task, step);
+    if (!ordered) return;
+
+    saveCellOrder(task, ordered);
+    // React moves the card's element to its new place, which can drop the keyboard focus: give it back to its "⋯"
+    focusTaskMenu(task.id);
   };
 
   const handleToggleUrgent = async (task: Task) => {
@@ -432,10 +570,10 @@ export default function DashboardPage() {
     });
     if (!confirmed) return;
 
-    const result = await apiRequest(`/api/tasks/${task.id}`, { method: "DELETE" });
+    const { result } = await queueTaskWrite(`task:${task.id}`, () => apiRequest(`/api/tasks/${task.id}`, { method: "DELETE" }));
 
     if (!result.ok) {
-      showError(result);
+      showSaveError(result);
       return;
     }
 
@@ -448,6 +586,8 @@ export default function DashboardPage() {
     onToggleUrgent: handleToggleUrgent,
     onToggleRepeat: handleToggleRepeat,
     onMove: handleMoveTask,
+    onStep: handleStepTask,
+    onReorder: saveCellOrder,
     onDelete: handleDeleteTask,
   };
 
@@ -522,12 +662,21 @@ export default function DashboardPage() {
               />
             </div>
 
-            <AreaSelector areas={areas} selectedAreaId={selectedAreaId} onSelect={selectArea} onCreateArea={handleCreateArea} />
+            <AreaSelector
+              areas={areas}
+              selectedAreaId={selectedAreaId}
+              onSelect={selectArea}
+              onCreateArea={handleCreateArea}
+              onReorder={handleReorderAreas}
+              // JV-1 (U2.6.3): like the cards: the week on its way would bring the old order back
+              reorderDisabled={weekLoading}
+            />
 
             {/* While another week loads, the current one dims (no layout jump) */}
             <div aria-busy={weekLoading} className={`transition-opacity duration-150 ${weekLoading ? "opacity-60" : ""}`}>
               {/* Every card reads the areas (for "Otra área"), today and the actions from here */}
-              <BoardProvider value={{ areas, today: currentDay, taskActions }}>
+              {/* JV-1 (U2.6.2): no dragging while another week loads: its answer would replace the cards and undo the move on screen */}
+              <BoardProvider value={{ areas, tasks, today: currentDay, taskActions, dragDisabled: weekLoading }}>
                 {/* Only one of the two is drawn: drawing both and hiding one with CSS would duplicate every card */}
                 {isPhone ? (
                   <PhoneBoard
@@ -540,14 +689,12 @@ export default function DashboardPage() {
                     onAddTask={openNewTaskIn}
                   />
                 ) : (
-                  // JV-1 (U2.6.2): no dragging while another week loads: its answer would replace the cards and undo the move on screen
                   <BoardGrid
                     areas={visibleAreas}
                     tasks={tasks}
                     weekStart={weekStart}
                     today={currentDay}
                     onAddTask={openNewTaskIn}
-                    dragDisabled={weekLoading}
                   />
                 )}
               </BoardProvider>

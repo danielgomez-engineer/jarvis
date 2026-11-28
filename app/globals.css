@@ -50,10 +50,12 @@
   --color-danger-hover: var(--danger-hover);
 
   /* Area identity dots (§2.1): muted, never cyan/emerald/amber/red */
-  --color-area-1: var(--color-violet-500);
+  /* JV-1 (U2.7.1): violet and fuchsia were too alike, and there is no free hue left (the reserved ones take it),
+     so violet is darker to tell them apart by lightness. Lime 700: 500 was 1.87:1 and 600 2.93:1 (3:1 to be seen) */
+  --color-area-1: var(--color-violet-600);
   --color-area-2: var(--color-blue-500);
   --color-area-3: var(--color-rose-500);
-  --color-area-4: var(--color-lime-500);
+  --color-area-4: var(--color-lime-700);
   --color-area-5: var(--color-fuchsia-500);
   --color-area-6: var(--color-slate-500);
 

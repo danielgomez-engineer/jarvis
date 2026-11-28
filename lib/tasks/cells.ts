@@ -27,7 +27,19 @@ export async function nextPositionInCell(
   areaId: number,
   dueDate: Date | null,
 ): Promise<number> {
-  return prisma.task.count({ where: { areaId, dueDate } });
+  // JV-1 (U2.6.3): after the highest position, not the count: a day also shows the repeated tasks that started
+  // in earlier weeks (another dueDate), and a deleted task leaves a gap
+  const tasks = await prisma.task.findMany({
+    where: {
+      areaId,
+      ...(dueDate === null
+        ? { dueDate: null }
+        : { OR: [{ repeatsWeekly: false, dueDate }, { repeatsWeekly: true, dueDate: { lte: dueDate } }] }),
+    },
+    select: { position: true, repeatsWeekly: true, dueDate: true },
+  });
+  const inCell = tasks.filter((task) => dueDate === null || !task.repeatsWeekly || repeatsOn(task, dueDate));
+  return Math.max(-1, ...inCell.map((task) => task.position)) + 1;
 }
 
 // The area must exist AND belong to the user; otherwise it's "not found" for them
@@ -49,6 +61,17 @@ export function serializeTask<T extends { dueDate: Date | null }>(task: T) {
     ...task,
     dueDate: task.dueDate ? task.dueDate.toISOString().slice(0, 10) : null,
   };
+}
+
+// JV-1 (U2.5.1): a repeated task shows up on a day if it falls on its weekday and isn't before its first day (dueDate).
+// Shared by the completions route (U2.5.1) and the cell order route (U2.6.3)
+export function repeatsOn(task: { repeatsWeekly: boolean; dueDate: Date | null }, day: Date): boolean {
+  return (
+    task.repeatsWeekly &&
+    task.dueDate !== null &&
+    day.getTime() >= task.dueDate.getTime() &&
+    day.getUTCDay() === task.dueDate.getUTCDay()
+  );
 }
 
 // JV-1 (U2.5.1): a repeated task seen from one week. Its dueDate (the first day) becomes this week's day
