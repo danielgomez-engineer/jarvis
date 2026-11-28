@@ -106,7 +106,7 @@ export default function TaskCard({ task, showOverdue = false, ref, onMouseDown, 
         {/* Overdue = amber + the word "atrasada", never the color alone (ESTILOS §3.6) */}
         {showOverdue && task.dueDate && (
           <p className="text-xs text-attention">
-            {es.dashboard.board.overdue} · <span className="font-mono tabular-nums">{formatDayLabel(task.dueDate)}</span>
+            {es.dashboard.board.overdue} · <span className="whitespace-nowrap font-mono tabular-nums">{formatDayLabel(task.dueDate)}</span>
           </p>
         )}
       </div>
