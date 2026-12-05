@@ -4,7 +4,7 @@ import { validToken } from "@/lib/auth/token";
 import { daySchema } from "@/lib/validations/tasks";
 import { API_ERROR_CODES, FIELD_ERROR_CODES } from "@/lib/errors/codes";
 import { DB_INT_MAX } from "@/lib/validations/limits";
-import { repeatsOn, toDateOnly } from "@/lib/tasks/cells";
+import { repeatsOn, toDateOnly } from "@/lib/tasks/days";
 
 type Params = { params: Promise<{ id: string; date: string }> };
 

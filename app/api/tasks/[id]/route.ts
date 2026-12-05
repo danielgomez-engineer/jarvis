@@ -5,7 +5,8 @@ import { updateTaskSchema } from "@/lib/validations/tasks";
 import { API_ERROR_CODES, FIELD_ERROR_CODES } from "@/lib/errors/codes";
 import { getFieldErrors } from "@/lib/validations/fieldErrors";
 import { DB_INT_MAX } from "@/lib/validations/limits";
-import { TASK_FIELDS, nextPositionInCell, serializeTask, toDateOnly, userOwnsArea } from "@/lib/tasks/cells";
+import { TASK_FIELDS, nextPositionInCell, userOwnsArea } from "@/lib/tasks/cells";
+import { serializeTask, toDateOnly } from "@/lib/tasks/days";
 import { sameWeekdayIn } from "@/lib/dates/week";
 
 //===================================================JV-1: UPDATE TASK=================================================

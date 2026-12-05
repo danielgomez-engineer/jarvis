@@ -4,7 +4,8 @@ import { validToken } from "@/lib/auth/token";
 import { API_ERROR_CODES } from "@/lib/errors/codes";
 import { reorderTasksSchema } from "@/lib/validations/tasks";
 import { getFieldErrors } from "@/lib/validations/fieldErrors";
-import { repeatsOn, toDateOnly, userOwnsArea } from "@/lib/tasks/cells";
+import { userOwnsArea } from "@/lib/tasks/cells";
+import { repeatsOn, toDateOnly } from "@/lib/tasks/days";
 
 //=========================================================JV-1 (U2.6.3): REORDER THE TASKS OF ONE CELL============================================================
 // PUT because the body REPLACES the cell's whole order: { areaId: 2, dueDate: "2026-11-20", ids: [7, 3, 9] } → position 0, 1, 2.
