@@ -17,7 +17,7 @@ import {
 } from "@heroicons/react/24/outline";
 import { es } from "@/lib/i18n/es";
 import { translateText } from "@/lib/i18n/traslate";
-import { addDays } from "@/lib/dates/week";
+import { addDays, daysSinceMonday } from "@/lib/dates/week";
 import AreaDot from "./AreaDot";
 import { useBoard } from "./BoardContext";
 import { MENU_ITEM, MENU_PANEL, MENU_SECTION_LABEL, MENU_SEPARATOR, keepTabInside, menuItems, placeMenu } from "./menu";
@@ -102,6 +102,10 @@ export default function TaskMenu({ task, ref, reorderable = true }: TaskMenuProp
   };
 
   const tomorrow = addDays(today, 1);
+  // JV-3: moving a repeated task only changes its weekday. A day with its same weekday ("Hoy" while another week
+  // is on screen) would change nothing, so it's hidden like every option that changes nothing
+  const changesDay = (day: string) =>
+    task.repeatsWeekly && task.dueDate ? daysSinceMonday(day) !== daysSinceMonday(task.dueDate) : day !== task.dueDate;
   const otherAreas = areas.filter((area) => area.id !== task.areaId);
   // JV-1 (U2.6.3): only while the menu is open (every card has a menu; no need to sort each cell for closed ones)
   // Not while another week loads (dragDisabled): its answer would bring the old order back, like with a drag
@@ -169,13 +173,13 @@ export default function TaskMenu({ task, ref, reorderable = true }: TaskMenuProp
 
             <p className={MENU_SECTION_LABEL}>{es.dashboard.board.moveTo}</p>
             {/* Options that would change nothing are hidden (e.g. "Hoy" for a task that is already today) */}
-            {task.dueDate !== today && (
+            {changesDay(today) && (
               <button type="button" className={MENU_ITEM} onClick={() => closeAndRun(() => taskActions.onMove(task, { dueDate: today }))}>
                 <SunIcon aria-hidden="true" className="size-4 shrink-0" />
                 {es.dashboard.board.moveToday}
               </button>
             )}
-            {task.dueDate !== tomorrow && (
+            {changesDay(tomorrow) && (
               <button type="button" className={MENU_ITEM} onClick={() => closeAndRun(() => taskActions.onMove(task, { dueDate: tomorrow }))}>
                 <ArrowRightIcon aria-hidden="true" className="size-4 shrink-0" />
                 {es.dashboard.board.moveTomorrow}
@@ -278,7 +282,7 @@ export default function TaskMenu({ task, ref, reorderable = true }: TaskMenuProp
               </button>
               <button
                 type="submit"
-                disabled={!pickedDay || pickedDay === task.dueDate}
+                disabled={!pickedDay || !changesDay(pickedDay)}
                 className="rounded-control bg-accent-strong px-3 py-1.5 text-sm font-medium text-white transition-colors duration-150 hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent max-sm:min-h-11"
               >
                 {es.dashboard.board.pickDaySubmit}

@@ -18,10 +18,11 @@ export async function GET() {
       return authResult;
     }
 
-    // Only the areas of the user in the token, in their manual order
+    // Only the areas of the user in the token, in their manual order.
+    // JV-3: then by id, so two areas with the same position (created at the same moment) never swap between loads
     const areas = await prisma.area.findMany({
       where: { userId: authResult.userId },
-      orderBy: { position: "asc" },
+      orderBy: [{ position: "asc" }, { id: "asc" }],
       select: AREA_FIELDS,
     });
 

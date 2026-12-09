@@ -26,4 +26,17 @@ describe("highlight", () => {
       '<span class="font-semibold">&lt;img src=x onerror=&quot;alert(1)&quot;&gt;</span> eliminada',
     );
   });
+
+  // JV-3: "{title} movida a {destination}" with an area called "{title}": the area's name must not be cut off
+  it("highlights only the first {key} and keeps the rest of the text", () => {
+    expect(html(highlight("{title} movida a {title}", "title", "Clase"))).toBe(
+      '<span class="font-semibold">Clase</span> movida a {title}',
+    );
+  });
+
+  it("keeps the whole text and puts the name at the end when the text has no {key}", () => {
+    expect(html(highlight("Tarea eliminada: ", "title", "Clase"))).toBe(
+      'Tarea eliminada: <span class="font-semibold">Clase</span>',
+    );
+  });
 });

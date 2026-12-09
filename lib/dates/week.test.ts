@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   addDays,
   dayOfMonth,
+  daysSinceMonday,
   formatDayLabel,
   formatDayMonthLabel,
   formatWeekRange,
@@ -73,6 +74,19 @@ describe("addDays", () => {
 
     expect(addDays("2026-03-07", 1)).toBe("2026-03-08");
     expect(addDays("2026-03-08", 1)).toBe("2026-03-09");
+  });
+});
+
+// JV-3: the index of the board's weekday, Monday first (it picks "los lunes" … "los domingos")
+describe("daysSinceMonday", () => {
+  it("counts 0 for Monday up to 6 for Sunday", () => {
+    expect(weekDays("2026-12-07").map(daysSinceMonday)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
+
+  it("is not moved by the time zone", () => {
+    useTimeZone("Pacific/Kiritimati");
+
+    expect(daysSinceMonday("2026-12-13")).toBe(6);
   });
 });
 
