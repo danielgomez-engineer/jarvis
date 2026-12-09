@@ -5,7 +5,7 @@ import { updateTaskSchema } from "@/lib/validations/tasks";
 import { API_ERROR_CODES, FIELD_ERROR_CODES } from "@/lib/errors/codes";
 import { getFieldErrors } from "@/lib/validations/fieldErrors";
 import { DB_INT_MAX } from "@/lib/validations/limits";
-import { TASK_FIELDS, nextPositionInCell, userOwnsArea } from "@/lib/tasks/cells";
+import { TASK_FIELDS, nextPosition, userOwnsArea } from "@/lib/tasks/cells";
 import { serializeTask, toDateOnly } from "@/lib/tasks/days";
 import { sameWeekdayIn } from "@/lib/dates/week";
 
@@ -80,10 +80,13 @@ export async function PATCH(
       );
     }
 
-    // JV-1: moving to another cell without a position → last in the new cell
-    // The day asked for, not newDueDay: a repeated task's first day can be weeks before the cell it was dropped on
-    const cellDay = dueDate ? toDateOnly(dueDate) : newDueDay;
-    const newPosition = position ?? (changesCell ? await nextPositionInCell(newAreaId, cellDay) : undefined);
+    // JV-1: moving to another cell without a position → last in the new cell.
+    // JV-3: a task that starts repeating also enters new cells (one in every week), so it goes last too.
+    // nextPosition places a repeated task after its whole area; for any other task, newDueDay is the day asked for.
+    const repeatsAfter = repeatsWeekly ?? task.repeatsWeekly;
+    const startsRepeating = repeatsWeekly === true && !task.repeatsWeekly;
+    const entersCell = changesCell || startsRepeating;
+    const newPosition = position ?? (entersCell ? await nextPosition(newAreaId, newDueDay, repeatsAfter) : undefined);
 
     //7. we update away the task (Prisma ignores undefined fields)
     const updatedTask = await prisma.task.update({

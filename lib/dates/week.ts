@@ -24,18 +24,20 @@ export function addDays(day: string, amount: number): string {
   return formatDay(new Date(parseDay(day).getTime() + amount * DAY_MS));
 }
 
-// The week starts on Monday (spec 4.2). getUTCDay(): 0 = Sunday … 6 = Saturday
+// JV-3: the weekday as the board counts it: 0 = Monday … 6 = Sunday (spec 4.2: the week starts on Monday).
+// getUTCDay() counts 0 = Sunday … 6 = Saturday
+export function daysSinceMonday(day: string): number {
+  return (parseDay(day).getUTCDay() + 6) % 7;
+}
+
 export function startOfWeek(day: string): string {
-  const weekday = parseDay(day).getUTCDay();
-  const daysSinceMonday = (weekday + 6) % 7;
-  return addDays(day, -daysSinceMonday);
+  return addDays(day, -daysSinceMonday(day));
 }
 
 // JV-1 (U2.5.2): the day of `weekOf`'s week that falls on `day`'s weekday.
 // ("2026-11-02", "2026-11-18") → "2026-11-04": same week as the 2nd, a Wednesday like the 18th
 export function sameWeekdayIn(weekOf: string, day: string): string {
-  const daysSinceMonday = (parseDay(day).getUTCDay() + 6) % 7;
-  return addDays(startOfWeek(weekOf), daysSinceMonday);
+  return addDays(startOfWeek(weekOf), daysSinceMonday(day));
 }
 
 export function weekDays(weekStart: string): string[] {

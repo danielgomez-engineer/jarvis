@@ -1,4 +1,4 @@
-import { addDays } from "@/lib/dates/week";
+import { addDays, daysSinceMonday } from "@/lib/dates/week";
 
 //=====JV-1: THE DAY OF A TASK ON THE SERVER=====
 // JV-2: split from cells.ts so the unit tests can load it without Prisma or a database.
@@ -37,9 +37,8 @@ export function placeInWeek<
   const { completions, ...rest } = task;
   if (!task.repeatsWeekly || task.dueDate === null) return rest;
 
-  // getUTCDay(): 0 = Sunday … 6 = Saturday → days since Monday
-  const daysSinceMonday = (task.dueDate.getUTCDay() + 6) % 7;
-  const day = toDateOnly(addDays(weekStart, daysSinceMonday));
+  // JV-3: its weekday with the board's one rule (daysSinceMonday), the same one the menu and the toasts use
+  const day = toDateOnly(addDays(weekStart, daysSinceMonday(task.dueDate.toISOString().slice(0, 10))));
 
   return { ...rest, dueDate: day, completed: completions.some((done) => done.date.getTime() === day.getTime()) };
 }

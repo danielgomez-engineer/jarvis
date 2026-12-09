@@ -134,6 +134,8 @@ export const es = {
       moved: "{title} movida a {destination}",
       destinationToday: "hoy",
       destinationTomorrow: "mañana",
+      // JV-3: where a repeated task goes when it moves ("Clase movida a los lunes"), Monday first like the board
+      repeatWeekdays: ["los lunes", "los martes", "los miércoles", "los jueves", "los viernes", "los sábados", "los domingos"],
       // JV-1 (U2.6.2): drag and drop (desktop). A drag can change the day and the area at once
       dayInArea: "{day} en {area}",
       // Read by screen readers while dragging

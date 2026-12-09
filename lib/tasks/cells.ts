@@ -37,6 +37,16 @@ export async function nextPositionInCell(
   return Math.max(-1, ...inCell.map((task) => task.position)) + 1;
 }
 
+// JV-3: the position of a task that enters a cell: last there. A repeated task enters a cell in EVERY week
+// (its weekday) with one position for all of them, so it goes after every task of its area: last in all those
+// cells, whatever week is on screen, and without the client having to send the day it sees.
+export async function nextPosition(areaId: number, dueDate: Date | null, repeats: boolean): Promise<number> {
+  if (!repeats) return nextPositionInCell(areaId, dueDate);
+
+  const { _max } = await prisma.task.aggregate({ where: { areaId }, _max: { position: true } });
+  return (_max.position ?? -1) + 1;
+}
+
 // The area must exist AND belong to the user; otherwise it's "not found" for them
 export async function userOwnsArea(
   userId: number,

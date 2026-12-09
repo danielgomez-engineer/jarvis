@@ -4,7 +4,7 @@ import { validToken } from "@/lib/auth/token";
 import { createTaskSchema, taskWeekQuerySchema } from "@/lib/validations/tasks";
 import { API_ERROR_CODES, FIELD_ERROR_CODES } from "@/lib/errors/codes";
 import { getFieldErrors } from "@/lib/validations/fieldErrors";
-import { TASK_FIELDS, nextPositionInCell, userOwnsArea } from "@/lib/tasks/cells";
+import { TASK_FIELDS, nextPosition, userOwnsArea } from "@/lib/tasks/cells";
 import { placeInWeek, serializeTask, toDateOnly } from "@/lib/tasks/days";
 import { addDays } from "@/lib/dates/week";
 
@@ -139,7 +139,7 @@ export async function POST(request: Request) {
 
     const dueDay = dueDate ? toDateOnly(dueDate) : null;
 
-    // 5. we put away the task, last in its cell
+    // 5. we put away the task, last in its cell (JV-3: a repeated one, last in its cell of every week)
     const task = await prisma.task.create({
       data: {
         title,
@@ -148,7 +148,7 @@ export async function POST(request: Request) {
         urgent,
         repeatsWeekly,
         dueDate: dueDay,
-        position: await nextPositionInCell(areaId, dueDay),
+        position: await nextPosition(areaId, dueDay, repeatsWeekly ?? false),
         userId: authResult.userId,
         areaId,
       },

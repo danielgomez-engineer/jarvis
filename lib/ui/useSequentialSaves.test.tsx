@@ -104,4 +104,16 @@ describe("useSequentialSaves", () => {
 
     expect(done).toBe(true);
   });
+
+  // JV-3: logout waits again while this changes, so it must change only when a save joins the line
+  it("settled gives the same promise until a new save joins the line", () => {
+    const { run, settled } = renderHookOnce(useSequentialSaves);
+    const before = settled();
+
+    expect(settled()).toBe(before);
+
+    run("cell", () => Promise.resolve("ok"));
+
+    expect(settled()).not.toBe(before);
+  });
 });

@@ -34,6 +34,14 @@ describe("translateText", () => {
     expect(translateText("Sin cambios")).toBe("Sin cambios");
     expect(translateText("Hola {name}", {})).toBe("Hola {name}");
   });
+
+  // JV-3: the person's text is never read as part of the template
+  it("does not fill a {key} that came inside a value", () => {
+    expect(translateText("{title} sobre {cell}", { title: "Leer {cell}", cell: "Inglés, mié 9" })).toBe(
+      "Leer {cell} sobre Inglés, mié 9",
+    );
+    expect(translateText("{area}, {day}", { area: "Casa {day}", day: "hoy" })).toBe("Casa {day}, hoy");
+  });
 });
 
 describe("translateFieldError", () => {

@@ -7,7 +7,7 @@ import { es } from "@/lib/i18n/es";
 import { translateError, translateText } from "@/lib/i18n/traslate";
 import { highlight } from "@/lib/i18n/highlight";
 import { ApiResult, apiRequest } from "@/lib/api/request";
-import { addDays, formatDayLabel, formatDayMonthLabel, sameWeekdayIn, startOfWeek, today, weekDays } from "@/lib/dates/week";
+import { addDays, daysSinceMonday, formatDayLabel, formatDayMonthLabel, sameWeekdayIn, startOfWeek, today, weekDays } from "@/lib/dates/week";
 import { useIsPhone } from "@/lib/ui/useIsPhone";
 import { useSequentialSaves } from "@/lib/ui/useSequentialSaves";
 import AreaSelector from "@/components/board/AreaSelector";
@@ -110,11 +110,15 @@ export default function DashboardPage() {
   const confirmedAreaOrder = useRef<number[] | null>(null);
   // One entry per cell with saves on their way: task id → the position the server has
   const confirmedPositions = useRef(new Map<string, Map<number, number>>());
+  // JV-3: true once the logout request is sent. From then on the cookie may be gone, so a request still on its way
+  // (a week reload after a failed save) can get a 401: that's not an expired session, so no notice and no 2nd redirect
+  const leaving = useRef(false);
 
   // Toast with the API error. A 401 anywhere (also in actions) = the session expired → login with a notice (spec 5)
   const showError = useCallback(
     (failure: ApiFailure) => {
       if (failure.status === 401) {
+        if (leaving.current) return;
         toast.error(translateError(failure.code), { id: SESSION_TOAST_ID, duration: ERROR_TOAST_MS });
         router.push("/login");
         return;
@@ -374,7 +378,8 @@ export default function DashboardPage() {
   };
 
   const updateTask = async (task: Task, changes: Partial<Task>, body: object = changes): Promise<Task | null> => {
-    const changesCell = "areaId" in changes || "dueDate" in changes;
+    // JV-3: a task that starts repeating enters a cell in every week, so the server gives it a new position too
+    const changesCell = "areaId" in changes || "dueDate" in changes || "repeatsWeekly" in changes;
     replaceTask(showInWeek({ ...task, ...changes }, task, changes), changesCell);
 
     const { result } = await queueTaskWrite(`task:${task.id}`, () => apiRequest<Task>(`/api/tasks/${task.id}`, { method: "PATCH", body }));
@@ -394,18 +399,31 @@ export default function DashboardPage() {
   // JV-1 (U2.5.2): a repeated task is done one day at a time: the check stamps or removes that day's
   // completion (PUT/DELETE, U2.5.1) instead of touching `completed`. Optimistic, like any other change.
   const setRepeatDone = async (task: Task, completed: boolean): Promise<Task | null> => {
-    const next = { ...task, completed };
-    replaceTask(next, false);
+    // JV-3: only the check changes on screen, and only the check goes back if it fails. A move queued before this
+    // one may have failed and put the card back on its old day meanwhile, with that day's own check: then this
+    // check belongs to a day the card isn't on anymore, so it leaves the card alone
+    const showCompleted = (value: boolean) =>
+      setTasks((current) =>
+        current.map((item) => (item.id === task.id && item.dueDate === task.dueDate ? { ...item, completed: value } : item)),
+      );
+    showCompleted(completed);
 
-    const result = await apiRequest(`/api/tasks/${task.id}/completions/${task.dueDate}`, { method: completed ? "PUT" : "DELETE" });
+    // JV-3: in the same line as every other task write. Sent on its own, it could reach the server before a move
+    // still on its way (→ 400 "no se repite ese día"), and a week reload wouldn't wait for it
+    const { result } = await queueTaskWrite(`task:${task.id}`, () =>
+      apiRequest(`/api/tasks/${task.id}/completions/${task.dueDate}`, { method: completed ? "PUT" : "DELETE" }),
+    );
 
     if (!result.ok) {
-      replaceTask(task, false);
+      showCompleted(task.completed);
       showSaveError(result);
       return null;
     }
 
-    return next;
+    // Again: the answer to a move or "Repetir" queued before this check arrives first, and it draws the card
+    // with no check (a new day has no completion yet)
+    showCompleted(completed);
+    return { ...task, completed };
   };
 
   //==========================JV-1 (U2.4.2): COMPLETE / UNDO==============================================================
@@ -424,8 +442,11 @@ export default function DashboardPage() {
 
   //==========================JV-1 (U2.6.1): MOVE ("Mover a…") / URGENT==============================================================
   // "Clase movida a mañana": hoy, mañana, a day of this week ("jue 5"), another week ("lun 9 nov") or Sin fecha
-  const describeDay = (dueDate: string | null): string => {
+  const describeDay = (dueDate: string | null, repeats: boolean): string => {
     if (!dueDate) return es.dashboard.board.noDate;
+    // JV-3: moving a repeated task changes the weekday it repeats on, in every week ("Clase movida a los lunes").
+    // "mañana" would be wrong: on a Sunday, its card goes to this week's Monday, which is already past
+    if (repeats) return es.dashboard.board.repeatWeekdays[daysSinceMonday(dueDate)];
 
     const now = today();
     if (dueDate === now) return es.dashboard.board.destinationToday;
@@ -434,11 +455,11 @@ export default function DashboardPage() {
   };
 
   // The day, the area ("Clase movida a Inglés") or, after a drag that changed both (U2.6.2), "mañana en Inglés"
-  const describeMove = (move: TaskMove): string => {
+  const describeMove = (move: TaskMove, repeats: boolean): string => {
     const areaName = areas.find((area) => area.id === move.areaId)?.name ?? "";
     if (move.dueDate === undefined) return areaName;
 
-    const day = describeDay(move.dueDate);
+    const day = describeDay(move.dueDate, repeats);
     return move.areaId === undefined ? day : translateText(es.dashboard.board.dayInArea, { day, area: areaName });
   };
 
@@ -464,7 +485,7 @@ export default function DashboardPage() {
     // Undo = back to the same day, area and position it had
     const before = { dueDate: task.dueDate, areaId: task.areaId };
 
-    toast.success(highlight(translateText(es.dashboard.board.moved, { destination: describeMove(move) }), "title", task.title), {
+    toast.success(highlight(translateText(es.dashboard.board.moved, { destination: describeMove(move, task.repeatsWeekly) }), "title", task.title), {
       duration: UNDO_TOAST_MS,
       action: {
         label: es.dashboard.board.undo,
@@ -548,9 +569,10 @@ export default function DashboardPage() {
   // it shows now: it stays where it is instead of jumping back to its first week.
   const handleToggleRepeat = async (task: Task) => {
     const repeatsWeekly = !task.repeatsWeekly;
+    // JV-3: …and in its same place in the cell (its position): without it, the new day made the server put it last
     const changes: Partial<Task> = repeatsWeekly
       ? { repeatsWeekly }
-      : { repeatsWeekly, dueDate: task.dueDate, completed: task.completed };
+      : { repeatsWeekly, dueDate: task.dueDate, completed: task.completed, position: task.position };
 
     const updated = await updateTask(task, changes);
     if (!updated) return;
@@ -594,10 +616,22 @@ export default function DashboardPage() {
   //==========================LOGOUT==============================================================
   const logout = async () => {
     setLoggingOut(true);
+    // JV-3: logging out removes the cookie. A save still on its way would then get a 401: lost, and with a
+    // "Tu sesión expiró" toast after leaving. So it waits until both lines are empty (settled never fails),
+    // again if a save joined while it waited: settled() is the same promise as long as nothing new was queued
+    let saves: Promise<unknown>[];
+    do {
+      saves = [taskWritesSettled(), areaOrderSettled()];
+      await Promise.all(saves);
+    } while (saves[0] !== taskWritesSettled() || saves[1] !== areaOrderSettled());
+
+    leaving.current = true;
     const result = await apiRequest("/api/auth/logout", { method: "POST" });
     setLoggingOut(false);
 
     if (!result.ok) {
+      // Still logged in: a 401 means an expired session again
+      leaving.current = false;
       showError(result);
       return;
     }

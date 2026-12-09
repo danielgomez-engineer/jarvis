@@ -12,3 +12,14 @@ describe("es.errors", () => {
     expect(es.errors[code].trim()).not.toBe("");
   });
 });
+
+// JV-3: picked by daysSinceMonday (0 = Monday … 6 = Sunday): a missing one would show "movida a undefined"
+describe("es.dashboard.board.repeatWeekdays", () => {
+  it("has one text per weekday, Monday first", () => {
+    const weekdays = es.dashboard.board.repeatWeekdays;
+
+    expect(weekdays).toHaveLength(7);
+    expect(weekdays[0]).toBe("los lunes");
+    expect(weekdays[6]).toBe("los domingos");
+  });
+});
