@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // JV-2: HTML report made by `npm run test:coverage` (git ignores it too)
+    "coverage/**",
   ]),
 ]);
 

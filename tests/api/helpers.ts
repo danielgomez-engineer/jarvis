@@ -12,7 +12,13 @@ export const QA_EMAIL_PREFIX = "qa-";
 export const QA_EMAIL_DOMAIN = "@example.com";
 
 // The brake runs again here: each test file works in its own process
-export const db = new PrismaClient({ datasourceUrl: loadTestEnv().DATABASE_URL });
+export const testEnv = loadTestEnv();
+export const db = new PrismaClient({ datasourceUrl: testEnv.DATABASE_URL });
+
+// JV-2 (2.3): a unique email in the test users' format
+export function newTestEmail(): string {
+  return `${QA_EMAIL_PREFIX}${randomUUID()}${QA_EMAIL_DOMAIN}`;
+}
 
 export type ApiResponse = { status: number; body: unknown; headers: Headers };
 
@@ -38,7 +44,7 @@ export type TestUser = { id: number; email: string; password: string; cookie: st
 
 // Registers and logs in a brand-new user through the API; the cookie opens their session
 export async function createTestUser(): Promise<TestUser> {
-  const email = `${QA_EMAIL_PREFIX}${randomUUID()}${QA_EMAIL_DOMAIN}`;
+  const email = newTestEmail();
   const password = "qa-password-123";
 
   const register = await api("/api/auth/register", { method: "POST", body: { email, password } });
@@ -64,7 +70,8 @@ export async function deleteTestUser(user: Pick<TestUser, "id">): Promise<void> 
 // Safety net after the whole run: removes test users a crashed test left behind
 export async function deleteLeftoverTestUsers(): Promise<number> {
   const users = await db.user.findMany({
-    where: { email: { startsWith: QA_EMAIL_PREFIX, endsWith: QA_EMAIL_DOMAIN } },
+    // Any capitalization: some tests save old-style accounts with capitals ("QA-…@EXAMPLE.COM")
+    where: { email: { startsWith: QA_EMAIL_PREFIX, endsWith: QA_EMAIL_DOMAIN, mode: "insensitive" } },
     select: { id: true },
   });
   const ids = users.map((user) => user.id);
