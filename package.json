@@ -10,6 +10,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "test:api": "next build && vitest run --config vitest.api.config.mts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

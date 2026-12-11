@@ -1,11 +1,13 @@
 // JV-2: Vitest setup (unit tests run in Node, without a browser or database)
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   // Vite 8 reads the "@/*" alias from tsconfig.json itself, so no extra plugin is needed
   resolve: { tsconfigPaths: true },
   test: {
     environment: "node",
+    // JV-2 (2.2): the API tests need the app and jarvis_test: they run with `npm run test:api`
+    exclude: [...configDefaults.exclude, "tests/api/**"],
     // JV-2 (1.7): `npm run test:coverage` fails if one of these files drops below 80 %.
     // Only the logic that has unit tests: add a file here when its tests are written.
     coverage: {
@@ -18,6 +20,7 @@ export default defineConfig({
         "lib/i18n/traslate.ts",
         "lib/i18n/highlight.tsx",
         "lib/ui/useSequentialSaves.ts",
+        "tests/support/testDatabase.ts",
       ],
       exclude: ["**/*.test.{ts,tsx}"],
       reporter: ["text", "html"],
