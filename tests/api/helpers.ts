@@ -25,17 +25,25 @@ export type ApiResponse = { status: number; body: unknown; headers: Headers };
 // A real HTTP request to the running app, like Postman. The cookie is sent by hand.
 export async function api(
   path: string,
-  { method = "GET", body, cookie }: { method?: string; body?: unknown; cookie?: string } = {},
+  {
+    method = "GET",
+    body,
+    rawBody,
+    cookie,
+  }: {
+    method?: string;
+    body?: unknown;
+    // JV-2 (2.4): sent as is, to try a body that is not valid JSON
+    rawBody?: string;
+    cookie?: string;
+  } = {},
 ): Promise<ApiResponse> {
+  const sent = rawBody ?? (body === undefined ? undefined : JSON.stringify(body));
   const headers: Record<string, string> = {};
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (sent !== undefined) headers["Content-Type"] = "application/json";
   if (cookie) headers.Cookie = cookie;
 
-  const response = await fetch(`${API_URL}${path}`, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  const response = await fetch(`${API_URL}${path}`, { method, headers, body: sent });
   const text = await response.text();
   return { status: response.status, body: text ? JSON.parse(text) : null, headers: response.headers };
 }
